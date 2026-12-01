@@ -82,6 +82,64 @@ export function hitung(k, hari, amb = AMBANG_BAWAAN) {
   };
 }
 
+// ---------- SLA dalam hari kerja (ATURAN_ALUR_SOP bagian 11 butir 1-5) ----------
+
+/** Hari kerja = Senin-Jumat yang tidak ada di `libur` (Set berisi YYYY-MM-DD). */
+export const hariKerja = (tanggal, libur) => {
+  const hari = new Date(ms(tanggal)).getUTCDay();
+  return hari !== 0 && hari !== 6 && !libur.has(tanggal);
+};
+
+/** Hari kerja ke-n SETELAH `tanggal` (hari masuk tidak dihitung). */
+export function tambahHariKerja(tanggal, n, libur) {
+  let t = tanggal;
+  for (let sisa = n; sisa > 0;) {
+    t = tambahHari(t, 1);
+    if (hariKerja(t, libur)) sisa -= 1;
+  }
+  return t;
+}
+
+/** Jumlah hari kerja pada rentang (dari, sampai]; 0 bila sampai <= dari. */
+export function jumlahHariKerja(dari, sampai, libur) {
+  let n = 0;
+  for (let t = tambahHari(dari, 1); t <= sampai; t = tambahHari(t, 1)) if (hariKerja(t, libur)) n += 1;
+  return n;
+}
+
+// Status yang selalu memulai jam baru walau status sebelumnya satu kelompok: tiap putaran negosiasi dihitung sendiri.
+const AWAL_PUTARAN = new Set(['negosiasi_mitra']);
+
+const TANPA_SLA = {
+  kelompok_sla: null, masuk_kelompok_pada: null, tenggat_sla: null, hari_kerja_berjalan: null, sisa_hari_kerja: null, status_sla: null,
+};
+
+/**
+ * Bidang SLA turunan (tidak disimpan).
+ * `riwayat` = baris riwayat_status satu kontrak, terlama dulu. `aturan` = { target, kelompok, libur } dari pengaturan dan hari_libur.
+ * Tanpa catatan masuk ke status sekarang, SLA dikosongkan daripada ditebak.
+ */
+export function hitungSla(status, riwayat, { target, kelompok, libur }, hari) {
+  const grup = kelompok[status];
+  if (!grup) return TANPA_SLA;
+  let i = riwayat.length - 1;
+  if (riwayat[i]?.status_baru !== status) return { ...TANPA_SLA, kelompok_sla: grup };
+  while (i > 0 && !AWAL_PUTARAN.has(riwayat[i].status_baru) && kelompok[riwayat[i - 1].status_baru] === grup) i -= 1;
+  const masuk = new Date(riwayat[i].waktu);
+  const tglMasuk = hariIni(masuk);
+  const dasar = { ...TANPA_SLA, kelompok_sla: grup, masuk_kelompok_pada: masuk.toISOString(), hari_kerja_berjalan: jumlahHariKerja(tglMasuk, hari, libur) };
+  if (!target[grup]) return dasar; // kelompok tanpa tenggat
+  const tenggat = tambahHariKerja(tglMasuk, target[grup], libur);
+  const lewat = hari > tenggat;
+  return {
+    ...dasar,
+    tenggat_sla: tenggat,
+    // Negatif = hari kerja terlambat. 0 saat terlambat berarti belum ada hari kerja berlalu sejak tenggat (mis. akhir pekan).
+    sisa_hari_kerja: lewat ? 0 - jumlahHariKerja(tenggat, hari, libur) : jumlahHariKerja(hari, tenggat, libur),
+    status_sla: lewat ? 'terlambat' : hari === tenggat ? 'jatuh_tempo_hari_ini' : 'tepat_waktu',
+  };
+}
+
 /** Kembalikan pesan error (string) bila transisi tidak sah, atau null bila boleh. */
 export function cekTransisi(k, ke, catatan, amb = AMBANG_BAWAAN) {
   if (!(TRANSISI[k.status] || []).includes(ke)) {

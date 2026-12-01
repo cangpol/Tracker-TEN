@@ -115,6 +115,56 @@ test('ekspor CSV: netralkan rumus, nilai hanya untuk peran berhak, Finance hanya
   assert.ok(!log.ringkasan.includes('111222333'));
 });
 
+// ---------- Hari libur dan SLA ----------
+
+test('hari libur: hanya Legal, validasi, tanpa hapus, tercatat di audit', async () => {
+  for (const k of [pic, finance, direksi, viewer, sistem]) {
+    assert.equal((await k('GET', '/hari-libur')).status, 403);
+    assert.equal((await k('POST', '/hari-libur', { tanggal: '2031-01-02', keterangan: 'x' })).status, 403);
+    assert.equal((await k('PATCH', '/hari-libur/1', { aktif: false })).status, 403);
+  }
+  for (const salah of [{ tanggal: '2031-02-30' }, { tanggal: '02/01/2031' }, { keterangan: '' }, { keterangan: 'x'.repeat(151) }]) {
+    assert.equal((await legal('POST', '/hari-libur', { tanggal: '2031-01-02', keterangan: 'Libur uji', ...salah })).status, 400, JSON.stringify(salah));
+  }
+  const r = await legal('POST', '/hari-libur', { tanggal: '2031-01-02', keterangan: 'Libur uji' });
+  assert.equal(r.status, 201); assert.equal(r.data.tanggal, '2031-01-02'); assert.equal(r.data.aktif, true);
+  assert.equal((await legal('POST', '/hari-libur', { tanggal: '2031-01-02', keterangan: 'Lagi' })).status, 409);
+  assert.equal((await legal('PATCH', `/hari-libur/${r.data.id}`, { aktif: false })).data.aktif, false);
+  assert.equal((await legal('PATCH', `/hari-libur/${r.data.id}`, {})).status, 400);
+  assert.equal((await legal('PATCH', '/hari-libur/999999', { aktif: false })).status, 404);
+  assert.equal((await legal('DELETE', `/hari-libur/${r.data.id}`)).status, 404); // tidak ada hapus
+  const log = await u.db.q("SELECT aksi, ringkasan FROM audit_log WHERE objek_tabel = 'hari_libur' ORDER BY id");
+  assert.deepEqual(log.map((x) => x.aksi), ['hari_libur_ditambah', 'hari_libur_diubah']);
+  assert.equal(log[1].ringkasan, '2031-01-02 dinonaktifkan');
+});
+
+test('SLA di detail, daftar, dan antrean: mengikuti target di pengaturan dan hari libur', async () => {
+  const { data: k } = await pic('POST', '/kontrak', baruBody(AKD, { judul: 'SLA uji', ruang_lingkup: 'Uji tenggat' }));
+  await pic('POST', `/kontrak/${k.id}/dokumen`, dok('draft'));
+  assert.equal((await legal('GET', `/kontrak/${k.id}`)).data.status_sla, null, 'draft tidak bertenggat');
+  assert.equal((await pic('POST', `/kontrak/${k.id}/transisi`, { ke: 'review_legal' })).status, 200);
+
+  const detail = async () => (await legal('GET', `/kontrak/${k.id}`)).data;
+  const awal = await detail();
+  assert.equal(awal.kelompok_sla, 'analisis');
+  assert.equal(awal.status_sla, 'tepat_waktu');
+  assert.ok(awal.tenggat_sla > H);
+  assert.equal((await legal('GET', '/kontrak?q=SLA+uji')).data.data[0].tenggat_sla, awal.tenggat_sla);
+  assert.equal((await legal('GET', '/dashboard')).data.legal.tindakan.find((x) => x.id === k.id).tenggat_sla, awal.tenggat_sla);
+
+  // Libur tepat pada tenggat menggeser tenggat; dinonaktifkan mengembalikannya.
+  const { data: libur } = await legal('POST', '/hari-libur', { tanggal: awal.tenggat_sla, keterangan: 'Libur uji' });
+  assert.ok((await detail()).tenggat_sla > awal.tenggat_sla);
+  await legal('PATCH', `/hari-libur/${libur.id}`, { aktif: false });
+  assert.equal((await detail()).tenggat_sla, awal.tenggat_sla);
+
+  await u.db.jalankan("UPDATE pengaturan SET nilai = jsonb_set(nilai::jsonb, '{analisis}', '10')::text WHERE kunci = 'sla_target_hari'");
+  assert.ok((await detail()).tenggat_sla > awal.tenggat_sla, 'target dibaca dari pengaturan');
+
+  assert.ok(Array.isArray((await direksi('GET', '/dashboard')).data.menunggu_saya));
+  for (const lain of [legal, pic, finance, viewer]) assert.equal((await lain('GET', '/dashboard')).data.menunggu_saya, undefined);
+});
+
 test('ekspor PIC hanya divisinya sendiri', async () => {
   await legal('POST', '/kontrak', baruBody(BD, { judul: 'Milik BD rahasia' }));
   const p = await csv(pic);

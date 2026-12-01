@@ -204,6 +204,20 @@ INSERT INTO aturan_reminder (acuan, hari_sebelum, peran_penerima) VALUES
     // Unit bisnis grup: tiap unit punya akun PIC yang hanya melihat kontrak unitnya.
     sql: `INSERT INTO divisi (kode, nama) VALUES ('TTL','Tgn & Tlc'),('UPT','Upitra'),('CRS','Cristore') ON CONFLICT (kode) DO NOTHING;`,
   },
+  {
+    id: 3,
+    // Mesin SLA: hari libur (tanpa hapus, hanya nonaktif) serta target dan pemetaan status sementara sampai alur baru (S4).
+    // Kelompok yang tidak ada di sla_target_hari (atasan, konfirmasi_mitra, ttd) tidak bertenggat.
+    sql: `
+CREATE TABLE hari_libur (
+  id integer GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+  tanggal date NOT NULL UNIQUE, keterangan text NOT NULL, aktif boolean NOT NULL DEFAULT true
+);
+INSERT INTO pengaturan (kunci, nilai) VALUES
+  ('sla_target_hari', '{"seleksi":3,"kajian_persetujuan":5,"brief":2,"cek_kelengkapan":1,"analisis":3,"draf":5,"konfirmasi_draf":3,"negosiasi":5,"finalisasi":3,"persetujuan_final":2,"serah_terima":5}'),
+  ('sla_status_kelompok', '{"review_legal":"analisis","review_finance":"kajian_persetujuan","persetujuan_direksi":"kajian_persetujuan","menunggu_ttd":"ttd"}')
+ON CONFLICT (kunci) DO NOTHING;`,
+  },
 ];
 
 /** Jalankan migrasi yang belum ada. Aman dipanggil bersamaan dari banyak instance (kunci advisory). */

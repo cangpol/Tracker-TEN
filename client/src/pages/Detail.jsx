@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { get, kirim } from '../api.js';
-import { Ikon, Tingkat, StatusLencana, Tanda, Status, useData, tanggal, waktu, sisaTeks, uang, STATUS_LABEL, KATEGORI_LABEL, TAHAP_LABEL, JENIS_KONTRAK_LABEL } from '../ui.jsx';
+import { Ikon, Tingkat, StatusLencana, StatusSla, Tanda, Status, useData, tanggal, waktu, sisaTeks, uang, STATUS_LABEL, KATEGORI_LABEL, TAHAP_LABEL, JENIS_KONTRAK_LABEL } from '../ui.jsx';
 
 const BERISIKO = ['diputus', 'dibatalkan', 'arsip'];
 const BUTUH_ALASAN = ['draft', 'review_legal', 'dibatalkan', 'diputus'];
@@ -210,7 +210,7 @@ export default function Detail({ id }) {
           <div className="kepala">
             <div>
               <h1>{k.judul}</h1>
-              <div className="baris" style={{ marginTop: 8 }}><StatusLencana status={k.status} />{k.tingkat && <Tingkat tingkat={k.tingkat} />}</div>
+              <div className="baris" style={{ marginTop: 8 }}><StatusLencana status={k.status} />{k.tingkat && <Tingkat tingkat={k.tingkat} />}<StatusSla k={k} /></div>
               <Tanda k={k} />
             </div>
             {k.bisa_ubah && <a className="btn" href={`#/kontrak/${k.id}/ubah`}>Ubah data</a>}

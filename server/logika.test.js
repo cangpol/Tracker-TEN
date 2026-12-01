@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { hitung, cekTransisi, harusBerakhir, hariIni, tambahHari, TRANSISI, STATUS, AMBANG_BAWAAN, tujuanSetelahLegal, tujuanSetelahFinance, transisiTersedia, tanggalPicu } from './logika.js';
+import { hitung, cekTransisi, harusBerakhir, hariIni, tambahHari, TRANSISI, STATUS, AMBANG_BAWAAN, tujuanSetelahLegal, tujuanSetelahFinance, transisiTersedia, tanggalPicu, tambahHariKerja, jumlahHariKerja, hitungSla } from './logika.js';
 
 const H = '2026-11-23';
 const k = (sisa, extra = {}) => ({ status: 'aktif', tanggal_berakhir: tambahHari(H, sisa), masa_pemberitahuan_hari: 0, perpanjangan_otomatis: 0, ...extra });
@@ -103,4 +103,65 @@ test('hariIni memakai zona Asia/Jakarta', () => {
   // 17:30 UTC 22 Nov = 00:30 WIB 23 Nov
   assert.equal(hariIni(new Date('2026-11-22T17:30:00Z')), '2026-11-23');
   assert.equal(hariIni(new Date('2026-11-22T16:59:00Z')), '2026-11-22');
+});
+
+// ---------- SLA hari kerja (2026-12-04 hari Jumat) ----------
+
+const TANPA_LIBUR = new Set();
+const ATURAN_SLA = {
+  target: { analisis: 1, kajian_persetujuan: 5, negosiasi: 5 },
+  kelompok: {
+    review_legal: 'analisis', review_finance: 'kajian_persetujuan', persetujuan_direksi: 'kajian_persetujuan', menunggu_ttd: 'ttd',
+    negosiasi_mitra: 'negosiasi', revisi_negosiasi: 'negosiasi',
+  },
+  libur: TANPA_LIBUR,
+};
+/** Riwayat dari pasangan [status, waktu WIB 'YYYY-MM-DD HH:MM']. */
+const jejak = (...baris) => baris.map(([status_baru, wib]) => ({ status_baru, waktu: new Date(`${wib.replace(' ', 'T')}:00+07:00`) }));
+
+test('hari kerja: Jumat ke Senin, hari libur di tengah, masuk di akhir pekan', () => {
+  assert.equal(tambahHariKerja('2026-12-04', 1, TANPA_LIBUR), '2026-12-07');
+  assert.equal(tambahHariKerja('2026-12-04', 3, new Set(['2026-12-08'])), '2026-12-10');
+  assert.equal(tambahHariKerja('2026-12-05', 1, TANPA_LIBUR), '2026-12-07');
+  assert.equal(jumlahHariKerja('2026-12-04', '2026-12-07', TANPA_LIBUR), 1);
+  assert.equal(jumlahHariKerja('2026-12-07', '2026-12-07', TANPA_LIBUR), 0);
+});
+
+test('status SLA: tepat waktu, jatuh tempo hari ini, terlambat (akhir pekan tidak menambah keterlambatan)', () => {
+  const r = jejak(['review_legal', '2026-12-03 10:00']); // Kamis, target 1 -> tenggat Jumat
+  const pada = (hari) => {
+    const s = hitungSla('review_legal', r, ATURAN_SLA, hari);
+    return [s.tenggat_sla, s.status_sla, s.sisa_hari_kerja, s.hari_kerja_berjalan];
+  };
+  assert.deepEqual(pada('2026-12-03'), ['2026-12-04', 'tepat_waktu', 1, 0]);
+  assert.deepEqual(pada('2026-12-04'), ['2026-12-04', 'jatuh_tempo_hari_ini', 0, 1]);
+  assert.deepEqual(pada('2026-12-05'), ['2026-12-04', 'terlambat', 0, 1]);
+  assert.deepEqual(pada('2026-12-07'), ['2026-12-04', 'terlambat', -1, 2]);
+});
+
+test('tanggal masuk menurut WIB: sekitar tengah malam', () => {
+  const tenggat = (wib) => hitungSla('review_legal', jejak(['review_legal', wib]), ATURAN_SLA, '2026-12-04').tenggat_sla;
+  assert.equal(tenggat('2026-12-03 23:30'), '2026-12-04'); // 16.30 UTC, masih Kamis
+  assert.equal(tenggat('2026-12-04 00:30'), '2026-12-07'); // 17.30 UTC hari Kamis, sudah Jumat di WIB
+});
+
+test('jam SLA: kelompok gabungan tidak mereset, pengembalian mereset, tiap putaran negosiasi mereset', () => {
+  const masuk = (status, ...baris) => hitungSla(status, jejak(...baris), ATURAN_SLA, '2026-12-11').masuk_kelompok_pada;
+  const iso = (wib) => new Date(`${wib}:00+07:00`).toISOString();
+  assert.equal(masuk('persetujuan_direksi', ['review_finance', '2026-12-01 09:00'], ['persetujuan_direksi', '2026-12-03 09:00']), iso('2026-12-01T09:00'));
+  assert.equal(masuk('review_legal', ['review_legal', '2026-12-01 09:00'], ['review_finance', '2026-12-02 09:00'], ['review_legal', '2026-12-08 09:00']), iso('2026-12-08T09:00'));
+  const putaran = [['negosiasi_mitra', '2026-12-01 09:00'], ['revisi_negosiasi', '2026-12-02 09:00']];
+  assert.equal(masuk('revisi_negosiasi', ...putaran), iso('2026-12-01T09:00'));
+  assert.equal(masuk('negosiasi_mitra', ...putaran, ['negosiasi_mitra', '2026-12-09 09:00']), iso('2026-12-09T09:00'));
+});
+
+test('tanpa tenggat: kelompok tanpa target, status tanpa kelompok, dan riwayat yang tidak cocok', () => {
+  const ttd = hitungSla('menunggu_ttd', jejak(['menunggu_ttd', '2026-12-01 09:00']), ATURAN_SLA, '2026-12-11');
+  assert.equal(ttd.kelompok_sla, 'ttd');
+  assert.deepEqual([ttd.tenggat_sla, ttd.sisa_hari_kerja, ttd.status_sla], [null, null, null]);
+  assert.equal(hitungSla('draft', jejak(['draft', '2026-12-01 09:00']), ATURAN_SLA, '2026-12-11').kelompok_sla, null);
+  for (const riwayat of [[], jejak(['draft', '2026-12-01 09:00'])]) {
+    const s = hitungSla('review_legal', riwayat, ATURAN_SLA, '2026-12-11');
+    assert.deepEqual([s.masuk_kelompok_pada, s.tenggat_sla, s.status_sla], [null, null, null]);
+  }
 });

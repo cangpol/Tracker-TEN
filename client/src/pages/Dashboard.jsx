@@ -1,5 +1,5 @@
 import { get } from '../api.js';
-import { Ikon, Tingkat, Tanda, Status, useData, useSaya, bisa, tanggal, sisaTeks, uang, STATUS_LABEL, JENIS_KONTRAK_LABEL } from '../ui.jsx';
+import { Ikon, Tingkat, Tanda, StatusSla, Status, useData, useSaya, bisa, tanggal, sisaTeks, uang, STATUS_LABEL, JENIS_KONTRAK_LABEL } from '../ui.jsx';
 
 // Status yang menunggu keputusan tiap peran penyetuju.
 const TAHAP_ANDA = { legal: 'review_legal', finance: 'review_finance', direksi: 'persetujuan_direksi' };
@@ -30,13 +30,13 @@ function PanelLegal({ l }) {
       {l.tindakan.length > 0 && (
         <div className="tabel-bungkus">
           <table>
-            <thead><tr><th>Kontrak</th><th>Unit</th><th>Perlu tindakan</th><th>Sisa</th><th><span className="sr">Aksi</span></th></tr></thead>
+            <thead><tr><th>Kontrak</th><th>Unit</th><th>Perlu tindakan</th><th>Sisa masa berlaku</th><th><span className="sr">Aksi</span></th></tr></thead>
             <tbody>
               {l.tindakan.map((b, i) => (
                 <tr key={`${b.kode}-${b.id}-${i}`}>
                   <td><a className="judul" href={`#/kontrak/${b.id}`}>{b.judul}</a><div className="sub">{STATUS_LABEL[b.status]}</div></td>
                   <td>{b.divisi_nama}</td>
-                  <td><span className="lencana netral">{b.alasan}</span></td>
+                  <td><span className="lencana netral">{b.alasan}</span><div><StatusSla k={b} /></div></td>
                   <td>{b.sisa_hari === null ? '—' : sisaTeks(b.sisa_hari)}</td>
                   <td><a className="btn kecil utama" href={`#/kontrak/${b.id}`}>Buka</a></td>
                 </tr>
@@ -49,7 +49,33 @@ function PanelLegal({ l }) {
   );
 }
 
-const RISIKO_LABEL = { tinggi: 'Risiko tinggi', sedang: 'Risiko sedang', rendah: 'Risiko rendah' };
+/** Antrean persetujuan untuk peran tanpa panel khusus; urutan keterlambatan dari server. */
+function MenungguSaya({ antrean }) {
+  return (
+    <section className="kartu" style={{ marginBottom: 20 }} aria-labelledby="h-saya">
+      <h2 id="h-saya">Menunggu saya</h2>
+      {antrean.length === 0 ? <p className="kosong">Tidak ada kontrak yang menunggu persetujuan Anda.</p> : (
+        <div className="tabel-bungkus">
+          <table>
+            <thead><tr><th>Kontrak</th><th>Unit</th><th>Tahap dan tenggat</th><th><span className="sr">Aksi</span></th></tr></thead>
+            <tbody>
+              {antrean.map((k) => (
+                <tr key={k.id}>
+                  <td><a className="judul" href={`#/kontrak/${k.id}`}>{k.judul}</a><div className="sub">{k.counterparty_nama}</div></td>
+                  <td>{k.divisi_nama}</td>
+                  <td>{STATUS_LABEL[k.status]}<div><StatusSla k={k} /></div></td>
+                  <td><a className="btn kecil utama" href={`#/kontrak/${k.id}`}>Tinjau</a></td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+    </section>
+  );
+}
+
+const RISIKO_LABEL ={ tinggi: 'Risiko tinggi', sedang: 'Risiko sedang', rendah: 'Risiko rendah' };
 
 /** Panel khusus Finance: antrian review dengan nilai, nilai dalam proses, nilai yang segera berakhir. Nilai per mata uang, tidak dijumlah lintas mata uang. */
 function PanelFinance({ f }) {
@@ -94,7 +120,7 @@ function PanelFinance({ f }) {
                   <td>{k.divisi_nama}</td>
                   <td style={{ whiteSpace: 'nowrap' }}>{uang(k.nilai_kontrak, k.mata_uang)}</td>
                   <td>{RISIKO_LABEL[k.tingkat_risiko] ?? k.tingkat_risiko}</td>
-                  <td>{k.menunggu_hari === 0 ? 'Hari ini' : `${k.menunggu_hari} hari`}</td>
+                  <td>{k.menunggu_hari === 0 ? 'Hari ini' : `${k.menunggu_hari} hari`}<div><StatusSla k={k} /></div></td>
                   <td><a className="btn kecil utama" href={`#/kontrak/${k.id}`}>Tinjau</a></td>
                 </tr>
               ))}
@@ -165,6 +191,7 @@ export default function Dashboard() {
 
           {d.legal && <PanelLegal l={d.legal} />}
           {d.finance && <PanelFinance f={d.finance} />}
+          {d.menunggu_saya && <MenungguSaya antrean={d.menunggu_saya} />}
 
           <section className="kartu" style={{ marginBottom: 20 }} aria-labelledby="h-radar">
             <h2 id="h-radar">Radar masa berlaku</h2>

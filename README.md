@@ -66,6 +66,7 @@ Aturan penting: penyetuju tidak boleh sama dengan pembuat kontrak; peran Admin S
 
 Logika di [server/logika.js](server/logika.js) (teruji di nilai batas).
 - Sisa hari, batas notice, tingkat perhatian (hijau >180, kuning 91–180, oranye 1–90, merah ≤0), zona Asia/Jakarta.
+- SLA proses dalam **hari kerja** (Senin–Jumat di luar hari libur yang dikelola Legal; hari masuk tidak dihitung). Jam mulai saat kontrak masuk kelompok statusnya. Target dan pemetaan status ada di tabel `pengaturan` (`sla_target_hari`, `sla_status_kelompok`). Menunggu TTD belum bertenggat.
 - Status hanya lewat tabel transisi. Ajukan ke Legal butuh dokumen draft; **Aktif butuh dokumen `final_ttd`** dan data lengkap.
 - Routing persetujuan: nilai > 0 → Finance; risiko tinggi atau nilai ≥ ambang (pengaturan, 0 = nonaktif) → Direksi.
 - Pengingat H-120/60/30/7 dari tanggal berakhir dan batas notice, penerima naik PIC → Legal → Direksi. Idempoten, catch-up hanya sekali, direset oleh perpanjangan. Email berupa ringkasan harian satu per penerima, tanpa nilai.

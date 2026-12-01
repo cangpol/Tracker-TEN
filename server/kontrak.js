@@ -1,7 +1,7 @@
 // Rute kontrak: data, status/persetujuan, perpanjangan, dokumen, dashboard, ekspor.
 import { boleh, terbatasDivisi, tolakPelaku, bolehUbah, dalamCakupan } from './akses.js';
 import { cekTransisi, transisiTersedia, hariIni, selisihHari, rentang } from './logika.js';
-import { SELECT_KONTRAK, ambang, domainDiizinkan, saring, perkaya, semuaAktif, filterKontrak, URUTAN } from './data.js';
+import { SELECT_KONTRAK, ambang, domainDiizinkan, saring, perkaya, semuaAktif, filterKontrak, URUTAN, lampirkanSla } from './data.js';
 import { tolak, tanggalSah, galatDb } from './umum.js';
 import { penerimaPeran, buatNotifikasi } from './notifikasi.js';
 
@@ -105,8 +105,8 @@ async function panelFinance(db, semua, hari) {
     .map((r) => [r.kontrak_id, r.hari]));
   const antrian = semua.filter((k) => k.status === 'review_finance' && Number(k.nilai_kontrak) > 0)
     .map((k) => ({ id: k.id, judul: k.judul, divisi_nama: k.divisi_nama, counterparty_nama: k.counterparty_nama, jenis_kontrak: k.jenis_kontrak,
-      tingkat_risiko: k.tingkat_risiko, nilai_kontrak: k.nilai_kontrak, mata_uang: k.mata_uang, menunggu_hari: masuk[k.id] ?? 0 }))
-    .sort((a, b) => b.menunggu_hari - a.menunggu_hari);
+      tingkat_risiko: k.tingkat_risiko, nilai_kontrak: k.nilai_kontrak, mata_uang: k.mata_uang, menunggu_hari: masuk[k.id] ?? 0, ...bidangSla(k) }))
+    .sort((a, b) => urutTenggat(a, b) || b.menunggu_hari - a.menunggu_hari);
   return {
     antrian,
     dalam_proses: await db.q(`SELECT status, mata_uang, jenis_kontrak, SUM(nilai_kontrak)::text AS total, count(*)::int AS jumlah FROM kontrak
@@ -117,16 +117,24 @@ async function panelFinance(db, semua, hari) {
   };
 }
 
+const bidangSla = (k) => ({ tenggat_sla: k.tenggat_sla, sisa_hari_kerja: k.sisa_hari_kerja, status_sla: k.status_sla });
+/** Tenggat paling lama = paling terlambat, jadi paling atas; tanpa tenggat di bawah. */
+const urutTenggat = (a, b) => (a.tenggat_sla ?? '9999').localeCompare(b.tenggat_sla ?? '9999');
+
+/** Antrean "menunggu saya" satu status persetujuan: tanpa kontrak buatan sendiri, berurut keterlambatan. */
+const antreanTahap = (semua, status, u) => semua.filter((k) => k.status === status && k.dibuat_oleh !== u.id).sort(urutTenggat);
+
 const KODE_LEGAL = {
-  review_legal: 'Menunggu review Legal', notice_terlewat: 'Batas notice terlewat', auto_renew: 'Auto-renew perlu konfirmasi',
+  review_legal: 'Menunggu review Legal', menunggu_ttd: 'Menunggu tanda tangan', notice_terlewat: 'Batas notice terlewat', auto_renew: 'Auto-renew perlu konfirmasi',
   tanpa_final: 'Kontrak berjalan tanpa dokumen final', draft_tanpa_berkas: 'Draft belum punya berkas', draft: 'Draft menunggu diajukan',
 };
 
 /** Panel khusus Legal: satu daftar "perlu tindakan" berurut prioritas, dengan alasan. Hanya membaca data. */
 function panelLegal(semua, dipantau, u) {
   const baris = [];
-  const tambah = (kode, k) => baris.push({ kode, alasan: KODE_LEGAL[kode], id: k.id, judul: k.judul, divisi_nama: k.divisi_nama, status: k.status, sisa_hari: k.sisa_hari ?? null });
-  for (const k of semua.filter((x) => x.status === 'review_legal' && x.dibuat_oleh !== u.id)) tambah('review_legal', k); // buatan sendiri tidak boleh disetujui sendiri
+  const tambah = (kode, k) => baris.push({ kode, alasan: KODE_LEGAL[kode], id: k.id, judul: k.judul, divisi_nama: k.divisi_nama, status: k.status, sisa_hari: k.sisa_hari ?? null, ...bidangSla(k) });
+  for (const k of antreanTahap(semua, 'review_legal', u)) tambah('review_legal', k); // buatan sendiri tidak boleh disetujui sendiri
+  for (const k of semua.filter((x) => x.status === 'menunggu_ttd')) tambah('menunggu_ttd', k);
   for (const k of dipantau.filter((x) => x.notice_terlewat)) tambah('notice_terlewat', k);
   for (const k of dipantau.filter((x) => x.perlu_konfirmasi_auto_renew)) tambah('auto_renew', k);
   for (const k of dipantau.filter((x) => !x.punya_final)) tambah('tanpa_final', k);
@@ -160,7 +168,7 @@ export function pasangKontrak(api, { db, catat, izin }) {
       const amb = await ambang(db);
       // Menu ubah status per baris: hanya tahap yang sah untuk kondisi kontrak dan peran pengguna (aturan yang sama dengan halaman detail).
       const baris = daftar.slice((halaman - 1) * per, halaman * per).map((k) => ({ ...saring(u, k), transisi_tersedia: transisiTersedia(k, amb).filter((ke) => !tolakPelaku(u, k, ke)) }));
-      res.json({ total: daftar.length, halaman, per_halaman: per, data: baris });
+      res.json({ total: daftar.length, halaman, per_halaman: per, data: await lampirkanSla(db, baris) });
     } catch (e) { next(e); }
   });
 
@@ -188,7 +196,7 @@ export function pasangKontrak(api, { db, catat, izin }) {
     try {
       const u = req.pengguna;
       const amb = await ambang(db);
-      const k = perkaya(await ambilKontrak(req.params.id, u), hariIni(), amb);
+      const [k] = await lampirkanSla(db, [perkaya(await ambilKontrak(req.params.id, u), hariIni(), amb)]);
       const dok = (await db.q(`SELECT d.id, d.kategori, d.nama, d.versi, d.diunggah_pada, p.nama AS diunggah_nama FROM dokumen d
         LEFT JOIN pengguna p ON p.id = d.diunggah_oleh WHERE d.kontrak_id = $1 AND d.diarsipkan_pada IS NULL ORDER BY d.kategori, d.versi DESC`, [k.id]))
         .filter((d) => bolehLihatDok(u, k, d.kategori));
@@ -366,7 +374,7 @@ export function pasangKontrak(api, { db, catat, izin }) {
     try {
       const u = req.pengguna;
       const hari = hariIni(); const amb = await ambang(db);
-      const semua = await semuaAktif(db, u);
+      const semua = await lampirkanSla(db, await semuaAktif(db, u), hari);
       const dipantau = semua.filter((k) => PANTAU.includes(k.status));
       const awal = new Date(`${hari.slice(0, 7)}-01T00:00:00Z`);
       const bulan = Array.from({ length: 12 }, (_, i) => new Date(Date.UTC(awal.getUTCFullYear(), awal.getUTCMonth() + i, 1)).toISOString().slice(0, 7));
@@ -399,6 +407,10 @@ export function pasangKontrak(api, { db, catat, izin }) {
         // Panel khusus Finance: antrian review beserta nilainya, nilai yang masih dalam proses, dan nilai yang segera berakhir (numeric dijumlah di SQL).
         finance: u.peran === 'finance' ? await panelFinance(db, semua, hari) : undefined,
         legal: u.peran === 'legal' ? panelLegal(semua, dipantau, u) : undefined,
+        // Direksi belum punya panel khusus; Legal dan Finance memakai panel di atas.
+        menunggu_saya: u.peran === 'direksi'
+          ? antreanTahap(semua, tahapAnda, u).map((k) => ({ id: k.id, judul: k.judul, divisi_nama: k.divisi_nama, counterparty_nama: k.counterparty_nama, status: k.status, ...bidangSla(k) }))
+          : undefined,
         prioritas: dipantau
           .filter((k) => k.sisa_hari <= amb.kuning || k.notice_terlewat || k.perlu_konfirmasi_auto_renew)
           .sort((a, b) => urgensi(a) - urgensi(b)).slice(0, 15).map((k) => saring(u, k)),

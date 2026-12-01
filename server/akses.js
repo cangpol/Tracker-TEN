@@ -23,6 +23,7 @@ const IZIN = {
   arsip_dokumen: ['legal'],
   kelola_divisi: ['admin_sistem'],
   kelola_master_bisnis: ['legal'],
+  kelola_hari_libur: ['legal'], // peran partnership menyusul di S2
   ekspor: ['legal', 'pic', 'finance', 'direksi'],
 };
 

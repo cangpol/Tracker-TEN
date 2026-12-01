@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { get, kirim } from '../api.js';
-import { Ikon, Tingkat, StatusLencana, Tanda, Status, useData, useSaya, bisa, tanggal, sisaTeks, uang, STATUS_LABEL } from '../ui.jsx';
+import { Ikon, Tingkat, StatusLencana, StatusSla, Tanda, Status, useData, useSaya, bisa, tanggal, sisaTeks, uang, STATUS_LABEL } from '../ui.jsx';
 
 const BUTUH_ALASAN = ['draft', 'review_legal', 'dibatalkan', 'diputus'];
 const ALUR = ['draft', 'review_legal', 'review_finance', 'persetujuan_direksi', 'menunggu_ttd', 'aktif'];
@@ -136,7 +136,7 @@ export default function Daftar({ rute }) {
                       <Tanda k={k} />
                     </td>
                     <td>{k.divisi_nama}<div className="sub">{k.pic_nama}</div></td>
-                    <td><StatusLencana status={k.status} /></td>
+                    <td><StatusLencana status={k.status} /><div><StatusSla k={k} /></div></td>
                     <td>{tanggal(k.tanggal_berakhir)}</td>
                     <td>{sisaTeks(k.sisa_hari)}</td>
                     <td><Tingkat tingkat={k.tingkat} /></td>

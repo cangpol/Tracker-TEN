@@ -71,7 +71,21 @@ export function Tingkat({ tingkat }) {
   return <span className={`lencana ${kelas}`}><Ikon n={ikon} />{label}</span>;
 }
 
-export const StatusLencana = ({ status }) => <span className="lencana netral">{STATUS_LABEL[status] ?? status}</span>;
+const SLA = {
+  tepat_waktu: ['hijau', 'ok', 'tepat waktu'],
+  jatuh_tempo_hari_ini: ['kuning', 'jam', 'jatuh tempo hari ini'],
+  terlambat: ['merah', 'waspada', 'terlambat'],
+};
+
+/** Tenggat proses dalam hari kerja. Kosong bila tahapnya tidak bertenggat. */
+export function StatusSla({ k }) {
+  if (!k.status_sla) return null;
+  const [kelas, ikon, label] = SLA[k.status_sla];
+  const lama = k.sisa_hari_kerja < 0 ? ` ${-k.sisa_hari_kerja} hari kerja` : '';
+  return <span className={`lencana ${kelas}`}><Ikon n={ikon} />SLA {label}{lama} · tenggat {tanggal(k.tenggat_sla)}</span>;
+}
+
+export const StatusLencana =({ status }) => <span className="lencana netral">{STATUS_LABEL[status] ?? status}</span>;
 
 export function Tanda({ k }) {
   return (

@@ -1,5 +1,5 @@
 // Akses data kontrak yang dipakai bersama oleh rute, laporan, dan job.
-import { hitung, hariIni } from './logika.js';
+import { hitung, hitungSla, hariIni } from './logika.js';
 import { boleh, dalamCakupan } from './akses.js';
 
 const ADA_DOK = (kat) => `EXISTS (SELECT 1 FROM dokumen x WHERE x.kontrak_id = k.id AND x.kategori = '${kat}' AND x.diarsipkan_pada IS NULL)`;
@@ -16,7 +16,26 @@ export async function ambang(db) {
   return { kuning: Number(m.batas_kuning_hari), oranye: Number(m.batas_oranye_hari), direksi: Number(m.ambang_direksi) || 0 };
 }
 
-export const domainDiizinkan = async (db) => {
+/** Tambahkan bidang SLA turunan ke daftar kontrak: satu kueri riwayat untuk semuanya, bukan satu per kontrak. */
+export async function lampirkanSla(db, daftar, hari = hariIni()) {
+  const peta = Object.fromEntries((await db.q("SELECT kunci, nilai FROM pengaturan WHERE kunci IN ('sla_target_hari','sla_status_kelompok')"))
+    .map((r) => [r.kunci, JSON.parse(r.nilai)]));
+  const aturan = {
+    target: peta.sla_target_hari ?? {},
+    kelompok: peta.sla_status_kelompok ?? {},
+    libur: new Set((await db.q('SELECT tanggal FROM hari_libur WHERE aktif')).map((r) => r.tanggal)),
+  };
+  const ids = daftar.filter((k) => aturan.kelompok[k.status]).map((k) => k.id);
+  const riwayat = new Map(ids.map((id) => [id, []]));
+  if (ids.length) {
+    for (const r of await db.q('SELECT kontrak_id, status_baru, waktu FROM riwayat_status WHERE kontrak_id = ANY($1) ORDER BY id', [ids])) {
+      riwayat.get(r.kontrak_id).push(r);
+    }
+  }
+  return daftar.map((k) => ({ ...k, ...hitungSla(k.status, riwayat.get(k.id) ?? [], aturan, hari) }));
+}
+
+export const domainDiizinkan =async (db) => {
   const r = await db.satu("SELECT nilai FROM pengaturan WHERE kunci = 'domain_tautan_diizinkan'");
   return (r?.nilai ?? '').split(',').map((d) => d.trim().toLowerCase()).filter(Boolean);
 };

@@ -44,7 +44,7 @@ export default function App() {
 
   const keluar = async (tujuan = '#/') => { await kirim('POST', '/auth/logout').catch(() => {}); setSaya(null); setBelumDibaca(0); location.hash = tujuan; };
   const lihatKontrak = bisa(saya, 'lihat_kontrak');
-  const bisaPengaturan = bisa(saya, 'kelola_divisi') || bisa(saya, 'kelola_master_bisnis');
+  const bisaPengaturan = bisa(saya, 'kelola_divisi') || bisa(saya, 'kelola_master_bisnis') || bisa(saya, 'kelola_hari_libur');
 
   let halaman;
   if (saya.wajib_ganti) halaman = <Akun paksa onSelesai={setSaya} />;

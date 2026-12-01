@@ -1,5 +1,5 @@
-// Master data: divisi (Admin Sistem), aturan reminder dan pengaturan bisnis (Legal). BREAKDOWN bagian 2 dan 5.
-import { tolak } from './umum.js';
+// Master data: divisi (Admin Sistem), aturan reminder, hari libur, dan pengaturan bisnis (Legal). BREAKDOWN bagian 2 dan 5.
+import { tolak, tanggalSah } from './umum.js';
 
 const KUNCI = ['batas_kuning_hari', 'batas_oranye_hari', 'ambang_direksi', 'domain_tautan_diizinkan'];
 const HOST_RE = /^(?=.{1,253}$)([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,}$/;
@@ -82,6 +82,51 @@ export function pasangMaster(api, { db, catat, izin }) {
       const r = await db.satu(`UPDATE aturan_reminder SET ${kolom.map((c, i) => `${c} = $${i + 1}`).join(', ')} WHERE id = $${kolom.length + 1} RETURNING *`, [...kolom.map((c) => o[c]), id]);
       if (!r) tolak('Aturan tidak ditemukan.', 404, 'tidak_ditemukan');
       await catat(req, 'aturan_reminder_diubah', 'aturan_reminder', id, `kolom: ${kolom.join(',')}`);
+      res.json(r);
+    } catch (e) { next(e); }
+  });
+
+  // ---------- Hari libur (dasar hitungan hari kerja SLA) ----------
+  const cekKeterangan = (v) => {
+    const s = String(v ?? '').trim();
+    if (!s || s.length > 150) tolak('Keterangan wajib diisi (maks 150 karakter).');
+    return s;
+  };
+
+  api.get('/hari-libur', izin('kelola_hari_libur'), async (_req, res, next) => {
+    try { res.json(await db.q('SELECT * FROM hari_libur ORDER BY tanggal DESC')); } catch (e) { next(e); }
+  });
+
+  api.post('/hari-libur', izin('kelola_hari_libur'), async (req, res, next) => {
+    try {
+      const tanggal = req.body?.tanggal;
+      if (!tanggalSah(tanggal)) tolak('Tanggal harus berformat YYYY-MM-DD.');
+      const keterangan = cekKeterangan(req.body?.keterangan);
+      const r = await db.tx(async (t) => {
+        const baris = await t.satu('INSERT INTO hari_libur (tanggal, keterangan) VALUES ($1,$2) ON CONFLICT (tanggal) DO NOTHING RETURNING *', [tanggal, keterangan]);
+        if (!baris) tolak('Tanggal itu sudah terdaftar. Bila nonaktif, aktifkan kembali.', 409, 'duplikat');
+        await catat(req, 'hari_libur_ditambah', 'hari_libur', baris.id, tanggal, t);
+        return baris;
+      });
+      res.status(201).json(r);
+    } catch (e) { next(e); }
+  });
+
+  // Tidak ada hapus: tanggal yang salah dinonaktifkan agar jejaknya tetap ada.
+  api.patch('/hari-libur/:id', izin('kelola_hari_libur'), async (req, res, next) => {
+    try {
+      const b = req.body ?? {};
+      const id = Number(req.params.id) || 0;
+      const lama = await db.satu('SELECT * FROM hari_libur WHERE id = $1', [id]);
+      if (!lama) tolak('Hari libur tidak ditemukan.', 404, 'tidak_ditemukan');
+      if (b.keterangan === undefined && b.aktif === undefined) tolak('Tidak ada perubahan.');
+      const keterangan = b.keterangan === undefined ? lama.keterangan : cekKeterangan(b.keterangan);
+      const aktif = b.aktif === undefined ? lama.aktif : !!b.aktif;
+      const r = await db.tx(async (t) => {
+        const baris = await t.satu('UPDATE hari_libur SET keterangan = $1, aktif = $2 WHERE id = $3 RETURNING *', [keterangan, aktif, id]);
+        await catat(req, 'hari_libur_diubah', 'hari_libur', id, `${lama.tanggal} ${aktif === lama.aktif ? 'keterangan' : aktif ? 'diaktifkan' : 'dinonaktifkan'}`, t);
+        return baris;
+      });
       res.json(r);
     } catch (e) { next(e); }
   });

@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { get, kirim } from '../api.js';
-import { Ikon, Status, useData, useSaya, bisa } from '../ui.jsx';
+import { Ikon, Status, useData, useSaya, bisa, tanggal } from '../ui.jsx';
 
 const PENERIMA = { pic: 'PIC divisi', legal: 'Legal', direksi: 'Direksi' };
 const ACUAN = { berakhir: 'Tanggal berakhir', notice: 'Batas notice' };
@@ -94,6 +94,45 @@ function AturanReminder() {
   );
 }
 
+function HariLibur() {
+  const s = useData(() => get('/hari-libur'), []);
+  const a = useAksi();
+  const [f, setF] = useState({ tanggal: '', keterangan: '' });
+  const tambah = async (e) => {
+    e.preventDefault();
+    if (await a.jalan(() => kirim('POST', '/hari-libur', f), 'Hari libur ditambahkan.')) { setF({ tanggal: '', keterangan: '' }); s.muatUlang(); }
+  };
+  const ubah = async (h, body, ok) => { if (await a.jalan(() => kirim('PATCH', `/hari-libur/${h.id}`, body), ok)) s.muatUlang(); };
+  return (
+    <section className="kartu tumpuk" aria-labelledby="h-libur">
+      <div><h2 id="h-libur">Hari libur</h2>
+        <p style={{ margin: '4px 0 0', color: 'var(--muted)' }}>Tenggat SLA dihitung dalam hari kerja: Senin–Jumat, di luar tanggal aktif di daftar ini. Perubahan langsung menggeser tenggat kontrak yang sedang diproses. Tanggal tidak dihapus, hanya dinonaktifkan.</p></div>
+      <Umpan a={a} /><Status s={s} />
+      {s.data && (s.data.length === 0 ? <p className="kosong">Belum ada hari libur. Saat ini hanya Sabtu dan Minggu yang dilewati.</p> : (
+        <div className="tabel-bungkus"><table>
+          <thead><tr><th>Tanggal</th><th>Keterangan</th><th>Status</th><th><span className="sr">Aksi</span></th></tr></thead>
+          <tbody>{s.data.map((h) => (
+            <tr key={h.id} style={h.aktif ? undefined : { opacity: 0.6 }}>
+              <td>{tanggal(h.tanggal)}</td><td>{h.keterangan}</td>
+              <td>{h.aktif ? <span className="lencana hijau">Aktif</span> : <span className="lencana netral">Nonaktif</span>}</td>
+              <td><div className="baris">
+                <button className="btn kecil" disabled={a.proses} onClick={() => { const n = prompt('Keterangan baru:', h.keterangan); if (n && n.trim()) ubah(h, { keterangan: n.trim() }, 'Keterangan diubah.'); }}>Ubah keterangan</button>
+                <button className="btn kecil" disabled={a.proses} onClick={() => ubah(h, { aktif: !h.aktif }, h.aktif ? 'Hari libur dinonaktifkan.' : 'Hari libur diaktifkan.')}>{h.aktif ? 'Nonaktifkan' : 'Aktifkan'}</button>
+              </div></td>
+            </tr>))}</tbody></table></div>
+      ))}
+      <form className="form" onSubmit={tambah}>
+        <h3>Tambah hari libur</h3>
+        <div className="kelompok">
+          <label>Tanggal<input type="date" value={f.tanggal} onChange={(e) => setF({ ...f, tanggal: e.target.value })} required /></label>
+          <label>Keterangan<input value={f.keterangan} onChange={(e) => setF({ ...f, keterangan: e.target.value })} required maxLength={150} /></label>
+        </div>
+        <div><button className="btn utama" disabled={a.proses}><Ikon n="tambah" />Tambah hari libur</button></div>
+      </form>
+    </section>
+  );
+}
+
 function Ambang() {
   const s = useData(() => get('/pengaturan'), []);
   const a = useAksi();
@@ -134,6 +173,7 @@ export default function Pengaturan() {
         {bisa(saya, 'kelola_divisi') && <Divisi />}
         {bisa(saya, 'kelola_master_bisnis') && <Ambang />}
         {bisa(saya, 'kelola_master_bisnis') && <AturanReminder />}
+        {bisa(saya, 'kelola_hari_libur') && <HariLibur />}
       </div>
     </>
   );
