@@ -1,5 +1,6 @@
 // Klausul standar + deviasi per kontrak, klasifikasi/legal hold, dan modul UU PDP (RoPA, hak subjek data, insiden, laporan retensi).
 import { tolak, tanggalSah } from './umum.js';
+import { boleh } from './akses.js';
 import { hariIni, tambahHari } from './logika.js';
 
 const KLASIFIKASI = ['publik', 'internal', 'rahasia', 'sangat_rahasia'];
@@ -86,11 +87,14 @@ export function pasangKepatuhan(api, { db, catat, izin, ambilKontrak }) {
   });
 
   // ---- UU PDP
-  api.get('/pdp', izin('lihat_pdp'), async (_req, res, next) => {
+  api.get('/pdp', izin('lihat_pdp'), async (req, res, next) => {
     try {
+      // Nama pemohon dan catatan adalah data pribadi: hanya pengelola PDP (Legal) yang melihatnya; peran baca saja melihat statusnya.
+      const penuh = boleh(req.pengguna.peran, 'kelola_pdp');
+      const permintaan = (await db.q('SELECT * FROM permintaan_subjek_data ORDER BY id DESC LIMIT 200')).map((p) => (penuh ? p : { ...p, pemohon: '(disembunyikan)', catatan: null }));
       res.json({
         ropa: await db.q('SELECT * FROM ropa ORDER BY id DESC'),
-        permintaan: await db.q('SELECT * FROM permintaan_subjek_data ORDER BY id DESC LIMIT 200'),
+        permintaan,
         insiden: await db.q('SELECT * FROM insiden_data ORDER BY id DESC LIMIT 100'),
         retensi_tahun: Number(await setelan(db, 'retensi_kontrak_tahun')),
       });

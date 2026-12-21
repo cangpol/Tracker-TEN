@@ -208,6 +208,8 @@ test('klausul, skor risiko, legal hold, dan PDP', async () => {
   assert.equal(new Date(ins.batas_pemberitahuan) - new Date(ins.diketahui), 72 * 3600_000);
   assert.equal((await legal('POST', '/pdp/ropa', { kegiatan: 'Kontrak', tujuan: 't', dasar_pemrosesan: 'perjanjian', kategori_data: 'kontak', kategori_subjek: 'mitra', retensi_tahun: 10, pemilik: 'Legal' })).status, 201);
   assert.equal((await fin('GET', '/pdp')).status, 403);
+  assert.equal((await dir('GET', '/pdp')).data.permintaan[0].pemohon, '(disembunyikan)', 'pemohon disembunyikan dari peran baca');
+  assert.equal((await legal('GET', '/pdp')).data.permintaan[0].pemohon, 'Subjek Fiktif');
   assert.equal((await dir('GET', '/pdp/retensi')).status, 200);
   const log = (await u.db.q("SELECT ringkasan FROM audit_log WHERE aksi IN ('hak_subjek_dicatat','insiden_dicatat')")).map((r) => r.ringkasan).join('|');
   assert.ok(!/Subjek Fiktif|insiden fiktif/.test(log), 'data pribadi tidak masuk log');
