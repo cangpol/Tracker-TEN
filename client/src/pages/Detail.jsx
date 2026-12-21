@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { get, kirim } from '../api.js';
+import { Pelaksanaan } from './Fase3.jsx';
 import { UnggahBerkas, BandingVersi, Penandatanganan, KlausulSkor } from './Fase2.jsx';
 import { useSaya, Ikon, Tingkat, StatusLencana, StatusSla, Tanda, Status, useData, tanggal, waktu, sisaTeks, uang, STATUS_LABEL, KATEGORI_LABEL, TAHAP_LABEL, JENIS_KONTRAK_LABEL } from '../ui.jsx';
 
@@ -358,6 +359,7 @@ export default function Detail({ id }) {
             <BandingVersi k={k} />
             <Penandatanganan k={k} selesai={s.muatUlang} />
             <KlausulSkor k={k} selesai={s.muatUlang} />
+            <Pelaksanaan k={k} selesai={s.muatUlang} />
 
             <div className="dua" style={{ marginBottom: 0 }}>
               <section className="kartu"><h2 style={{ marginBottom: 14 }}>Progres status</h2><UbahStatus k={k} selesai={s.muatUlang} /></section>

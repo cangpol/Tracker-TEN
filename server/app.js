@@ -16,6 +16,7 @@ import { pasangNotifikasi } from './notifikasi.js';
 import { pasangMaster } from './master.js';
 import { pasangKewenangan } from './kewenangan.js';
 import { pasangEntitas } from './entitas.js';
+import { segelAudit } from './laporan.js';
 import { jalankanJobBerakhir, jalankanReminder, jalankanEskalasiSla, jalankanKedaluwarsa } from './jobs.js';
 import { batasLaju, cekAsal } from './batas.js';
 import { rahasiaBaru, cocokKode, uriOtp, sandikan, bukaSandi, perluMfa, sidikEmail } from './mfa.js';
@@ -54,6 +55,7 @@ export function buatApp(db, { kirimEmail = null } = {}) {
         hasil.reminder = await jalankanReminder(db, { kirimEmail });
         hasil.persetujuan_kedaluwarsa = await jalankanKedaluwarsa(db);
         hasil.eskalasi_sla = await jalankanEskalasiSla(db);
+        hasil.audit_disegel = await segelAudit(db);
       }
       res.json(hasil);
     } catch (e) { next(e); }
@@ -86,6 +88,11 @@ export function buatApp(db, { kirimEmail = null } = {}) {
   api.use(batasLaju({ maks: Number(process.env.BATAS_LAJU) || 600 }));
   api.use('/dokumen/:id/buka', batasLaju({ maks: 60 }));
   api.use('/laporan/ekspor', batasLaju({ maks: 20 }));
+  api.use('/kontrak/:id/berkas', batasLaju({ maks: 20 })); // unggah: pengurai besar + enkripsi + pindai
+  api.use('/dokumen/:id/unduh', batasLaju({ maks: 60 }));
+  api.use('/dokumen/:id/banding', batasLaju({ maks: 20 }));
+  api.use('/kontrak/impor', batasLaju({ maks: 10 }));
+  api.use('/audit-log/verifikasi', batasLaju({ maks: 10 }));
 
   // ---------- Publik: demo dan login ----------
   api.get('/demo/akun', async (_req, res, next) => {

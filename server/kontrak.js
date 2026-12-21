@@ -6,6 +6,7 @@ import { tolak, tanggalSah, galatDb } from './umum.js';
 import { penerimaPeran, buatNotifikasi } from './notifikasi.js';
 import { stepUp } from './mfa.js';
 import { pasangPerpanjangan, lengkapiUsulan } from './perpanjangan.js';
+import { pasangLaporan } from './laporan.js';
 import { pasangKepatuhan, klausulKontrak, deviasiSkor } from './kepatuhan.js';
 import { hitungSkor } from './risiko.js';
 import { simpanDokumen } from './dokumen.js';
@@ -238,6 +239,8 @@ export function pasangKontrak(api, { db, catat, izin }) {
         penandatanganan: boleh(u.peran, 'buka_dokumen') ? (await db.satu('SELECT * FROM penandatanganan WHERE kontrak_id = $1', [k.id])) : null,
         counterparty_dd: boleh(u.peran, 'kelola_counterparty') || ['finance', 'direksi'].includes(u.peran) ? await statusDueDiligence(db, k.counterparty_id) : null,
         ...(await ringkasanKepatuhan(u, k)),
+        kewajiban: await db.q('SELECT w.*, p.nama AS penanggung_jawab_nama FROM kewajiban w LEFT JOIN pengguna p ON p.id = w.penanggung_jawab_id WHERE w.kontrak_id = $1 ORDER BY w.tanggal_target', [k.id]),
+        evaluasi: await db.q('SELECT id, periode, skor, catatan, waktu FROM evaluasi_mitra WHERE kontrak_id = $1 ORDER BY id DESC', [k.id]),
         penugasan: await db.q(`SELECT g.id, g.tahap, g.pengguna_id, p.nama AS pengguna_nama, g.waktu FROM penugasan g JOIN pengguna p ON p.id = g.pengguna_id
           WHERE g.kontrak_id = $1 AND g.dicabut_pada IS NULL ORDER BY g.id`, [k.id]),
         calon_penyetuju: boleh(u.peran, 'tugaskan_penyetuju') ? await db.q("SELECT id, nama, peran FROM pengguna WHERE aktif AND peran IN ('legal','finance','direksi') AND id <> $1 ORDER BY peran, nama", [k.dibuat_oleh ?? 0]) : [],
@@ -358,6 +361,7 @@ export function pasangKontrak(api, { db, catat, izin }) {
   pasangPenugasan(api, { db, catat, izin, ambilKontrak });
   pasangPenandatanganan(api, { db, catat, izin, ambilKontrak });
   pasangKepatuhan(api, { db, catat, izin, ambilKontrak });
+  pasangLaporan(api, { db, catat, izin, ambilKontrak, bersihkan, cariCounterparty });
   pasangBerkas(api, { db, catat, izin, ambilKontrak, bolehLihatDok });
 
   // ---------- Dokumen (tautan; dokumen asli tetap di Drive/SharePoint) ----------

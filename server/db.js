@@ -415,6 +415,24 @@ CREATE TABLE insiden_data (
 INSERT INTO pengaturan (kunci, nilai) VALUES ('hak_subjek_batas_hari','14') ON CONFLICT (kunci) DO NOTHING;
 INSERT INTO pengaturan (kunci, nilai) VALUES ('retensi_kontrak_tahun','10') ON CONFLICT (kunci) DO NOTHING;`,
   },
+  {
+    id: 14,
+    // Segel audit: hash berantai per kelompok baris (tanpa kunci di jalur tulis, jadi tidak ada risiko deadlock). Pelaksanaan pasca-TTE: kewajiban/tonggak dan evaluasi mitra.
+    sql: `
+CREATE TABLE audit_segel (
+  id integer GENERATED ALWAYS AS IDENTITY PRIMARY KEY, dari_id integer NOT NULL, sampai_id integer NOT NULL, jumlah integer NOT NULL,
+  hash_sebelum text NOT NULL, hash text NOT NULL, waktu timestamptz NOT NULL DEFAULT now());
+CREATE TRIGGER ro_audit_segel BEFORE UPDATE OR DELETE ON audit_segel FOR EACH ROW EXECUTE FUNCTION tolak_ubah();
+CREATE TABLE kewajiban (
+  id serial PRIMARY KEY, kontrak_id integer NOT NULL REFERENCES kontrak(id), jenis text NOT NULL CHECK (jenis IN ('kewajiban','tonggak','laporan')),
+  deskripsi text NOT NULL, penanggung_jawab_id integer REFERENCES pengguna(id), tanggal_target date NOT NULL,
+  selesai_pada timestamptz, selesai_oleh integer REFERENCES pengguna(id), dibuat_oleh integer REFERENCES pengguna(id), dibuat_pada timestamptz NOT NULL DEFAULT now());
+CREATE INDEX ix_kewajiban_kontrak ON kewajiban(kontrak_id);
+CREATE TABLE evaluasi_mitra (
+  id serial PRIMARY KEY, kontrak_id integer NOT NULL REFERENCES kontrak(id), counterparty_id integer NOT NULL REFERENCES counterparty(id),
+  periode text NOT NULL, skor integer NOT NULL CHECK (skor BETWEEN 1 AND 5), catatan text, dinilai_oleh integer NOT NULL REFERENCES pengguna(id), waktu timestamptz NOT NULL DEFAULT now());
+CREATE TRIGGER ro_evaluasi_mitra BEFORE UPDATE OR DELETE ON evaluasi_mitra FOR EACH ROW EXECUTE FUNCTION tolak_ubah();`,
+  },
 ];
 
 /** Jalankan migrasi yang belum ada. Aman dipanggil bersamaan dari banyak instance (kunci advisory). */

@@ -183,6 +183,6 @@ test('cron: ditolak tanpa rahasia yang benar; nonaktif bila CRON_SECRET kosong',
     assert.equal(r.status, 200);
     const j = await r.json();
     assert.ok('berakhir' in j && 'reminder' in j);
-    assert.deepEqual(Object.keys(await (await panggil('reminder', 'Bearer rahasia-cron-uji-123')).json()), ['reminder', 'persetujuan_kedaluwarsa', 'eskalasi_sla']);
+    assert.deepEqual(Object.keys(await (await panggil('reminder', 'Bearer rahasia-cron-uji-123')).json()), ['reminder', 'persetujuan_kedaluwarsa', 'eskalasi_sla', 'audit_disegel']);
   } finally { delete process.env.CRON_SECRET; }
 });

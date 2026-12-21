@@ -1,0 +1,74 @@
+// Fase 3: panel pelaksanaan di Detail, halaman Laporan (manajemen, impor CSV, tinjauan akses, keutuhan audit).
+import { useState } from 'react';
+import { get, kirim } from '../api.js';
+import { useSaya, bisa, useData, tanggal, STATUS_LABEL } from '../ui.jsx';
+
+/** Kewajiban/tonggak/laporan dan evaluasi mitra untuk kontrak Aktif. */
+export function Pelaksanaan({ k, selesai }) {
+  const saya = useSaya(); const [galat, setGalat] = useState('');
+  const aktif = ['aktif', 'negosiasi_perpanjangan'].includes(k.status);
+  if (!k.kewajiban?.length && !k.evaluasi?.length && !aktif) return null;
+  const kelola = bisa(saya, 'kelola_pelaksanaan');
+  const jalan = (fn) => async () => { setGalat(''); try { await fn(); selesai(); } catch (e) { setGalat(e.message); } };
+  const tambah = jalan(async () => {
+    const jenis = prompt('Jenis (kewajiban, tonggak, laporan):', 'kewajiban'); const deskripsi = jenis && prompt('Deskripsi:');
+    const target = deskripsi && prompt('Tanggal target (YYYY-MM-DD):');
+    if (target) await kirim('POST', `/kontrak/${k.id}/kewajiban`, { jenis, deskripsi, tanggal_target: target });
+  });
+  const nilai = jalan(async () => {
+    const periode = prompt('Periode (mis. 2026-Q1):'); const skor = periode && prompt('Skor 1–5:');
+    if (skor) await kirim('POST', `/kontrak/${k.id}/evaluasi`, { periode, skor: Number(skor), catatan: prompt('Catatan (opsional):') ?? '' });
+  });
+  const hari = new Date().toISOString().slice(0, 10);
+  return (
+    <section className="kartu" aria-labelledby="h-pel">
+      <h2 id="h-pel" style={{ marginBottom: 10 }}>Pelaksanaan kontrak</h2>
+      {galat && <p className="galat" role="alert">{galat}</p>}
+      {k.kewajiban.length === 0 ? <p className="kosong" style={{ padding: 12 }}>Belum ada kewajiban atau tonggak.</p> : (
+        <ul>{k.kewajiban.map((w) => {
+          const telat = !w.selesai_pada && String(w.tanggal_target).slice(0, 10) < hari;
+          return <li key={w.id}><strong>{w.jenis}</strong>: {w.deskripsi} · target {tanggal(w.tanggal_target)} · {w.selesai_pada ? 'selesai' : telat ? 'TERLAMBAT' : 'terbuka'}
+            {kelola && !w.selesai_pada && <> <button className="btn kecil" onClick={jalan(() => kirim('POST', `/kewajiban/${w.id}/selesai`))}>Tandai selesai</button></>}</li>;
+        })}</ul>)}
+      {k.evaluasi?.length > 0 && <><h3>Evaluasi mitra</h3><ul>{k.evaluasi.map((e) => <li key={e.id}>{e.periode}: {e.skor}/5{e.catatan && ` · ${e.catatan}`}</li>)}</ul></>}
+      {kelola && aktif && <div className="baris"><button className="btn" onClick={tambah}>Tambah kewajiban</button><button className="btn" onClick={nilai}>Evaluasi mitra</button></div>}
+    </section>
+  );
+}
+
+const CONTOH = 'judul,jenis_dokumen,counterparty_nama,divisi_kode,pic_nama,nomor_kontrak,tanggal_berakhir\n';
+
+export function Laporan() {
+  const saya = useSaya();
+  const lap = useData(() => (bisa(saya, 'lihat_laporan') ? get('/laporan/manajemen') : Promise.resolve(null)), []);
+  const [csv, setCsv] = useState(CONTOH); const [hasil, setHasil] = useState(null);
+  const [akses, setAkses] = useState(null); const [audit, setAudit] = useState(null); const [galat, setGalat] = useState('');
+  const coba = (fn) => async () => { setGalat(''); try { await fn(); } catch (e) { setGalat(e.message); } };
+  const impor = (simpan) => coba(async () => setHasil(await kirim('POST', '/kontrak/impor', { csv, simpan })));
+  const pilihBerkas = async (e) => { const f = e.target.files[0]; if (f) setCsv(await f.text()); };
+  return (
+    <div className="tumpuk">
+      <h1>Laporan</h1>
+      {galat && <p className="galat" role="alert">{galat}</p>}
+      {lap.data && <section className="kartu"><h2>Ringkasan manajemen</h2>
+        <p>Kewajiban terlambat: <strong>{lap.data.kewajiban_terlambat}</strong></p>
+        <h3>Corong status</h3><ul>{lap.data.corong.map((c) => <li key={c.status}>{STATUS_LABEL[c.status] ?? c.status}: {c.jumlah}</li>)}</ul>
+        <h3>Rata-rata lama per tahap persetujuan</h3>{lap.data.lama_tahap.length ? <ul>{lap.data.lama_tahap.map((c) => <li key={c.tahap}>{STATUS_LABEL[c.tahap]}: {c.rata_hari} hari ({c.jumlah}×)</li>)}</ul> : <p className="kosong">Belum ada data.</p>}
+        <h3>Per entitas</h3><ul>{lap.data.per_entitas.map((c) => <li key={c.kode}>{c.kode}: {c.jumlah}</li>)}</ul>
+        <h3>Mitra teratas</h3><ul>{lap.data.mitra_teratas.map((c) => <li key={c.nama}>{c.nama}: {c.kontrak} kontrak{c.skor_rata != null && ` · skor ${c.skor_rata}`}</li>)}</ul></section>}
+      {bisa(saya, 'impor_kontrak') && <section className="kartu"><h2>Impor kontrak (CSV)</h2>
+        <p style={{ color: 'var(--muted)' }}>Kolom: judul, jenis_dokumen, counterparty_nama, divisi_kode, pic_nama wajib; nomor_kontrak, tanggal_*, dst. opsional. Nilai kontrak tidak diimpor. Hasil selalu berstatus Draft. Maks 500 baris.</p>
+        <input type="file" accept=".csv,text/csv" onChange={pilihBerkas} aria-label="Berkas CSV" />
+        <textarea value={csv} onChange={(e) => setCsv(e.target.value)} rows={8} style={{ width: '100%', fontFamily: 'monospace' }} aria-label="Isi CSV" />
+        <div className="baris"><button className="btn" onClick={impor(false)}>Pratinjau</button><button className="btn utama" onClick={impor(true)}>Impor baris valid</button></div>
+        {hasil && <><p>{hasil.simpan ? `Dibuat ${hasil.dibuat} dari ${hasil.total} baris.` : `${hasil.valid} dari ${hasil.total} baris valid.`}</p>
+          <ul>{hasil.baris.map((b) => <li key={b.baris}>Baris {b.baris}: {b.ok ? 'valid' : b.galat}</li>)}</ul></>}</section>}
+      {bisa(saya, 'lihat_audit') && <section className="kartu"><h2>Keamanan</h2>
+        <div className="baris"><button className="btn" onClick={coba(async () => setAudit(await get('/audit-log/verifikasi')))}>Verifikasi keutuhan audit log</button>
+          <button className="btn" onClick={coba(async () => setAkses(await get('/laporan/akses')))}>Tinjauan akses pengguna</button></div>
+        {audit && <p role="status">{audit.ok ? `Utuh: ${audit.baris_disegel} baris dalam ${audit.segel} segel.` : `RUSAK pada segel ${audit.rusak.join(', ')}. Selidiki sekarang.`}{audit.hash_terakhir && <><br /><small>Hash terakhir (simpan salinan di luar sistem): {audit.hash_terakhir}</small></>}</p>}
+        {akses && <div className="tabel-bungkus"><table><thead><tr><th>Pengguna</th><th>Peran</th><th>MFA</th><th>Login terakhir</th><th>Perlu ditinjau</th></tr></thead>
+          <tbody>{akses.map((r) => <tr key={r.id}><td>{r.nama}<div className="sub">{r.email}</div></td><td>{r.peran}{!r.aktif && ' (nonaktif)'}</td><td>{r.mfa_aktif ? 'ya' : 'tidak'}</td><td>{r.terakhir_login ? tanggal(r.terakhir_login) : '—'}</td><td>{r.perlu_ditinjau.join(', ') || '—'}</td></tr>)}</tbody></table></div>}</section>}
+    </div>
+  );
+}

@@ -14,6 +14,7 @@ import Akun from './pages/Akun.jsx';
 import Notifikasi from './pages/Notifikasi.jsx';
 import Pengaturan from './pages/Pengaturan.jsx';
 import { Kepatuhan } from './pages/Fase2.jsx';
+import { Laporan } from './pages/Fase3.jsx';
 
 const TanpaAkses = () => (
   <div className="kartu kosong" role="alert">
@@ -47,11 +48,13 @@ export default function App() {
   const lihatKontrak = bisa(saya, 'lihat_kontrak');
   const bisaPengaturan = bisa(saya, 'kelola_divisi') || bisa(saya, 'kelola_master_bisnis') || bisa(saya, 'kelola_hari_libur') || bisa(saya, 'lihat_kewenangan');
 
+  const bisaLaporan = bisa(saya, 'lihat_laporan') || bisa(saya, 'impor_kontrak') || bisa(saya, 'lihat_audit');
   let halaman;
   if (saya.wajib_ganti) halaman = <Akun paksa onSelesai={setSaya} />;
   else if (saya.wajib_mfa || b0 === 'akun') halaman = <Akun onSelesai={setSaya} />;
   else if (b0 === 'notifikasi') halaman = <Notifikasi onBaca={muatNotif} />;
   else if (b0 === 'pengaturan') halaman = bisaPengaturan ? <Pengaturan /> : <TanpaAkses />;
+  else if (b0 === 'laporan') halaman = bisaLaporan ? <Laporan /> : <TanpaAkses />;
   else if (b0 === 'kepatuhan') halaman = bisa(saya, 'lihat_pdp') ? <Kepatuhan /> : <TanpaAkses />;
   else if (b0 === 'pengguna') halaman = bisa(saya, 'kelola_pengguna') ? <Pengguna /> : <TanpaAkses />;
   else if (b0 === 'audit') halaman = bisa(saya, 'lihat_audit') ? <Audit /> : <TanpaAkses />;
@@ -84,6 +87,7 @@ export default function App() {
               <Menu href="#/notifikasi" kunci="notifikasi" ikon="lonceng" lencana={belumDibaca}>Notifikasi</Menu>
               {bisa(saya, 'kelola_pengguna') && <Menu href="#/pengguna" kunci="pengguna" ikon="pengguna">Pengguna</Menu>}
               {bisaPengaturan && <Menu href="#/pengaturan" kunci="pengaturan" ikon="roda">Pengaturan</Menu>}
+              {bisaLaporan && <Menu href="#/laporan" kunci="laporan" ikon="daftar">Laporan</Menu>}
               {bisa(saya, 'lihat_pdp') && <Menu href="#/kepatuhan" kunci="kepatuhan" ikon="kunci">Kepatuhan</Menu>}
               {bisa(saya, 'lihat_audit') && <Menu href="#/audit" kunci="audit" ikon="log">Audit log</Menu>}
               {!saya.demo && <Menu href="#/akun" kunci="akun" ikon="kunci">Akun saya</Menu>}

@@ -116,3 +116,11 @@ Login (dua langkah bila MFA), Dashboard (per peran), Admin Dashboard, Daftar kon
 - **Berkas unggahan** (`POST /kontrak/:id/berkas`, maks 3 MB): jenis dicek dari isi, PDF aktif dan makro Office ditolak, SHA-256, enkripsi AES-256-GCM, uji keutuhan saat unduh, pemindaian clamd opsional (gagal tertutup), banding versi (teks, DOCX). Tautan tetap didukung.
 - **Klausul**: register klausul standar, penilaian per kontrak (standar/deviasi/tidak ada, alasan wajib), skor risiko terstruktur sebagai saran (`server/risiko.js`), hanya untuk Legal/Finance/Direksi.
 - **UU PDP**: klasifikasi dan penanda data pribadi per kontrak, legal hold (menahan pengarsipan), RoPA, permintaan subjek data (batas default 14 hari, `hak_subjek_batas_hari`), insiden (batas lapor 72 jam), laporan retensi (`retensi_kontrak_tahun`, tidak menghapus otomatis). Halaman Kepatuhan.
+
+## 3c. Fase 3: skala, pelaporan, penjaminan
+
+- **Impor CSV** (`POST /kontrak/impor`, Legal): pratinjau lalu simpan. Maks 500 baris, hasil selalu Draft, nilai kontrak tidak diimpor, baris galat dilaporkan per baris.
+- **Laporan manajemen** (`GET /laporan/manajemen`): corong status, rata-rata lama per tahap persetujuan, per entitas, mitra teratas, kewajiban terlambat.
+- **Tinjauan akses** (`GET /laporan/akses`): peran, MFA, login terakhir, penanda (belum pernah login, >90 hari, peran istimewa tanpa MFA).
+- **Segel audit**: baris `audit_log` disegel berkelompok dengan hash berantai di `audit_segel` (append-only), dijalankan oleh job harian dan saat verifikasi (`GET /audit-log/verifikasi`). Baris lebih muda dari 1 menit belum disegel. Simpan salinan `hash_terakhir` di luar sistem (WORM) agar penyerang berhak DB tidak bisa menulis ulang seluruh rantai.
+- **Pelaksanaan**: kewajiban/tonggak/laporan per kontrak aktif dan evaluasi mitra (skor 1–5 per periode, append-only).
