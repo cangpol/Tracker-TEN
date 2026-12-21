@@ -6,11 +6,11 @@ import { FormIsian, useSaya, bisa, useData, tanggal, STATUS_LABEL } from '../ui.
 /** Kewajiban/tonggak/laporan dan evaluasi mitra untuk kontrak Aktif. */
 export function Pelaksanaan({ k, selesai }) {
   const saya = useSaya(); const [galat, setGalat] = useState('');
+  const [form, setForm] = useState(null);
   const aktif = ['aktif', 'negosiasi_perpanjangan'].includes(k.status);
   if (!k.kewajiban?.length && !k.evaluasi?.length && !aktif) return null;
   const kelola = bisa(saya, 'kelola_pelaksanaan');
   const jalan = (fn) => async () => { setGalat(''); try { await fn(); selesai(); } catch (e) { setGalat(e.message); } };
-  const [form, setForm] = useState(null);
   const hari = new Date().toISOString().slice(0, 10);
   return (
     <section className="kartu" aria-labelledby="h-pel">

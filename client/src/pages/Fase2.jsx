@@ -4,7 +4,7 @@ import { get, kirim } from '../api.js';
 import { FormIsian, useSaya, bisa, Ikon, useData, tanggal, waktu, KATEGORI_LABEL } from '../ui.jsx';
 
 const MAKS = 3 * 1024 * 1024;
-const kePersen = (n) => `${Math.round(n / 1024)} KB`;
+const kePersen = (n) => (n < 1024 ? `${n} B` : `${Math.round(n / 1024)} KB`);
 const bacaBase64 = (file) => new Promise((ok, gagal) => {
   const r = new FileReader();
   r.onload = () => ok(String(r.result).split(',')[1] ?? '');
@@ -122,9 +122,9 @@ export function Penandatanganan({ k, selesai }) {
 /** Klausul standar + skor risiko (saran). Hanya terlihat oleh Legal/Finance/Direksi. */
 export function KlausulSkor({ k, selesai }) {
   const saya = useSaya(); const [galat, setGalat] = useState('');
+  const [nilaiKlausul, setNilai] = useState(null); // { c, status }
   if (!k.skor_risiko) return null;
   const bisaNilai = bisa(saya, 'kelola_klausul');
-  const [nilaiKlausul, setNilai] = useState(null); // { c, status }
   const s = k.skor_risiko;
   return (
     <section className="kartu" aria-labelledby="h-klausul">
@@ -150,11 +150,11 @@ export function Kepatuhan() {
   const d = useData(() => get('/pdp'), []);
   const r = useData(() => get('/pdp/retensi'), []);
   const [galat, setGalat] = useState('');
+  const [form, setForm] = useState(null);
   const kelola = bisa(saya, 'kelola_pdp');
   const aksi = (fn) => async () => { setGalat(''); try { await fn(); d.muatUlang?.(); } catch (e) { setGalat(e.message); } };
   if (d.galat) return <p className="galat" role="alert">{d.galat.message}</p>;
   if (!d.data) return <p>Memuat…</p>;
-  const [form, setForm] = useState(null);
   const tutup = () => { setForm(null); d.muatUlang?.(); };
   return (
     <div className="tumpuk">

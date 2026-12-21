@@ -77,8 +77,8 @@ export async function isiDemo(t) {
     const mulai = berjalan ? tambahHari(berakhir, -365) : null;
     const bernomor = berjalan || status === 'menunggu_ttd';
     const k = await t.satu(`INSERT INTO kontrak (nomor_kontrak, judul, jenis_dokumen, ruang_lingkup, counterparty_id, divisi_id, pic_nama,
-      tanggal_ttd, tanggal_mulai, tanggal_berakhir, perpanjangan_otomatis, masa_pemberitahuan_hari, status, tingkat_risiko, nilai_kontrak, jenis_kontrak)
-      VALUES ($1,$2,$3,'Data contoh fiktif untuk demonstrasi.',$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15) RETURNING id`,
+      tanggal_ttd, tanggal_mulai, tanggal_berakhir, perpanjangan_otomatis, masa_pemberitahuan_hari, status, tingkat_risiko, nilai_kontrak, jenis_kontrak, entitas_id)
+      VALUES ($1,$2,$3,'Data contoh fiktif untuk demonstrasi.',$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15, (SELECT id FROM entitas ORDER BY id LIMIT 1)) RETURNING id`,
     [bernomor ? `DEMO/${String(no).padStart(3, '0')}/2026` : null, judul, jenis, cp, divisi[kd], pic, mulai, mulai, berakhir, otomatis, notice, status, risiko, nilai, jk]);
     await t.jalankan("INSERT INTO riwayat_status (kontrak_id, status_lama, status_baru, catatan) VALUES ($1,NULL,$2,'Data contoh')", [k.id, status]);
     if (!BELUM_ADA_DRAFT.has(judul)) {
