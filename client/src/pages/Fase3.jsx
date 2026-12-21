@@ -63,7 +63,7 @@ export function Laporan() {
       {bisa(saya, 'lihat_audit') && <section className="kartu"><h2>Keamanan</h2>
         <div className="baris"><button className="btn" onClick={coba(async () => setAudit(await get('/audit-log/verifikasi')))}>Verifikasi keutuhan audit log</button>
           <button className="btn" onClick={coba(async () => setAkses(await get('/laporan/akses')))}>Tinjauan akses pengguna</button></div>
-        {audit && <p role="status">{audit.ok ? `Utuh: ${audit.baris_disegel} baris dalam ${audit.segel} segel.` : `RUSAK pada segel ${audit.rusak.join(', ')}. Selidiki sekarang.`}{audit.hash_terakhir && <><br /><small>Hash terakhir (simpan salinan di luar sistem): {audit.hash_terakhir}</small></>}</p>}
+        {audit && <p role="status">{audit.ok ? (audit.segel ? `Utuh: ${audit.baris_disegel} baris dalam ${audit.segel} segel.` : 'Belum ada baris yang disegel (baris disegel setelah berumur 1 menit). Coba lagi sebentar.') : `RUSAK pada segel ${audit.rusak.join(', ')}. Selidiki sekarang.`}{audit.hash_terakhir && <><br /><small>Hash terakhir (simpan salinan di luar sistem): {audit.hash_terakhir}</small></>}</p>}
         {akses && <div className="tabel-bungkus"><table><thead><tr><th>Pengguna</th><th>Peran</th><th>MFA</th><th>Login terakhir</th><th>Perlu ditinjau</th></tr></thead>
           <tbody>{akses.map((r) => <tr key={r.id}><td>{r.nama}<div className="sub">{r.email}</div></td><td>{r.peran}{!r.aktif && ' (nonaktif)'}</td><td>{r.mfa_aktif ? 'ya' : 'tidak'}</td><td>{r.terakhir_login ? tanggal(r.terakhir_login) : '—'}</td><td>{r.perlu_ditinjau.join(', ') || '—'}</td></tr>)}</tbody></table></div>}</section>}
     </div>

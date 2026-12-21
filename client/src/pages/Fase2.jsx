@@ -86,17 +86,15 @@ export function Penandatanganan({ k, selesai }) {
   return (
     <section className="kartu" aria-labelledby="h-ttd">
       <h2 id="h-ttd" style={{ marginBottom: 10 }}>Penandatanganan</h2>
-      {p ? <dl className="info">
-        <dt>Metode</dt><dd>{p.metode.replaceAll('_', ' ')}</dd>
-        <dt>Penandatangan internal</dt><dd>{p.penandatangan_internal}, {p.jabatan_internal}</dd>
-        <dt>Dasar kewenangan</dt><dd>{p.dasar_kewenangan}</dd>
-        <dt>Pihak mitra</dt><dd>{p.penandatangan_mitra}</dd>
-        <dt>Tanggal TTD</dt><dd>{tanggal(p.tanggal_ttd)}</dd>
-        <dt>E-meterai</dt><dd>{p.emeterai.replaceAll('_', ' ')}{p.emeterai_nomor ? ` · ${p.emeterai_nomor}` : ''}</dd>
-        {p.lokasi_arsip_asli && <><dt>Arsip asli</dt><dd>{p.lokasi_arsip_asli}</dd></>}
-      </dl> : <p className="kosong" style={{ padding: 12 }}>Belum dicatat. Wajib sebelum kontrak Aktif.</p>}
+      {p ? <dl className="info">{[
+        ['Metode', p.metode.replaceAll('_', ' ')], ['Penandatangan internal', `${p.penandatangan_internal}, ${p.jabatan_internal}`], ['Dasar kewenangan', p.dasar_kewenangan],
+        ['Pihak mitra', p.penandatangan_mitra], ['Tanggal TTD', tanggal(p.tanggal_ttd)], ['E-meterai', `${p.emeterai.replaceAll('_', ' ')}${p.emeterai_nomor ? ` · ${p.emeterai_nomor}` : ''}`],
+        ...(p.penyedia_tte ? [['Penyedia TTE', `${p.penyedia_tte} · ${p.id_transaksi_tte ?? ''}`]] : []),
+        ...(p.tanggal_distribusi ? [['Tanggal distribusi', tanggal(p.tanggal_distribusi)]] : []),
+        ...(p.lokasi_arsip_asli ? [['Arsip asli', p.lokasi_arsip_asli]] : []),
+      ].map(([a, b]) => <div key={a}><dt>{a}</dt><dd>{b}</dd></div>)}</dl> : <p className="kosong" style={{ padding: 12 }}>Belum dicatat. Wajib sebelum kontrak Aktif.</p>}
       {galat && <p className="galat" role="alert">{galat}</p>}
-      {bisaCatat && !f && <button className="btn" onClick={mulai}>{p ? 'Ubah' : 'Catat'} penandatanganan</button>}
+      {bisaCatat && !f && <button className="btn" style={{ marginTop: 14 }} onClick={mulai}>{p ? 'Ubah' : 'Catat'} penandatanganan</button>}
       {f && (
         <form className="form" onSubmit={simpan}>
           <div className="kelompok">
