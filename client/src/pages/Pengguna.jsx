@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { get, kirim } from '../api.js';
-import { Ikon, Status, useData, useSaya, waktu } from '../ui.jsx';
+import { FormIsian, Ikon, Status, useData, useSaya, waktu } from '../ui.jsx';
 
 const KOSONG = { nama: '', email: '', peran: 'viewer', divisi_id: '' };
 
@@ -57,9 +57,9 @@ export default function Pengguna() {
     if (!aktif && !confirm(`Nonaktifkan ${p.nama}? Sesi yang sedang berjalan langsung berakhir.`)) return;
     return jalan(() => kirim('PATCH', `/pengguna/${p.id}`, { aktif }), () => (aktif ? 'Akun diaktifkan.' : 'Akun dinonaktifkan.'));
   };
-  const ubahPeran = (p, peran) => {
-    const divisi = peran === 'pic' && !p.divisi_id ? prompt('PIC harus punya divisi. Masukkan ID divisi:\n' + master.data?.divisi.map((x) => `${x.id} = ${x.nama}`).join('\n')) : undefined;
-    if (peran === 'pic' && !p.divisi_id && !divisi) return;
+  const [pilihDivisi, setPilihDivisi] = useState(null); // { p, peran }
+  const ubahPeran = (p, peran, divisi) => {
+    if (peran === 'pic' && !p.divisi_id && !divisi) { setPilihDivisi({ p, peran }); return; }
     return jalan(() => kirim('PATCH', `/pengguna/${p.id}`, { peran, ...(divisi ? { divisi_id: Number(divisi) } : {}) }),
       (x) => (x.menunggu_persetujuan ? 'Perubahan peran istimewa menunggu persetujuan Admin Sistem lain.' : 'Peran diubah.'));
   };
@@ -69,6 +69,9 @@ export default function Pengguna() {
     <>
       <div className="kepala"><div><h1>Pengguna dan peran</h1><p>Admin Sistem mengelola akun. Peran Legal, Finance, Direksi, dan Admin Sistem memerlukan persetujuan Admin Sistem lain.</p></div></div>
       <Status s={s} />
+      {pilihDivisi && <FormIsian key={pilihDivisi.p.id} judul={`Divisi untuk ${pilihDivisi.p.nama}`} tombol="Jadikan PIC" onTutup={() => setPilihDivisi(null)}
+        onKirim={(v) => kirim('PATCH', `/pengguna/${pilihDivisi.p.id}`, { peran: pilihDivisi.peran, divisi_id: Number(v.divisi) }).then(() => s.muatUlang())}
+        kolom={[{ n: 'divisi', label: 'PIC harus punya divisi', opsi: (master.data?.divisi ?? []).map((x) => [String(x.id), x.nama]) }]} />}
       {galat && <p className="galat" role="alert" style={{ marginBottom: 14 }}>{galat}</p>}
       {pesan && <p className="lencana hijau" role="status" style={{ marginBottom: 14 }}>{pesan}</p>}
       {info && <SandiSementara info={info} tutup={() => setInfo(null)} />}

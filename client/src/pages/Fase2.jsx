@@ -1,7 +1,7 @@
 // Panel Fase 2 di Detail: unggah berkas, penandatanganan, klausul + skor risiko. Halaman Kepatuhan (UU PDP) di bawah.
 import { useState } from 'react';
 import { get, kirim } from '../api.js';
-import { useSaya, bisa, Ikon, useData, tanggal, waktu, KATEGORI_LABEL } from '../ui.jsx';
+import { FormIsian, useSaya, bisa, Ikon, useData, tanggal, waktu, KATEGORI_LABEL } from '../ui.jsx';
 
 const MAKS = 3 * 1024 * 1024;
 const kePersen = (n) => `${Math.round(n / 1024)} KB`;
@@ -124,12 +124,7 @@ export function KlausulSkor({ k, selesai }) {
   const saya = useSaya(); const [galat, setGalat] = useState('');
   if (!k.skor_risiko) return null;
   const bisaNilai = bisa(saya, 'kelola_klausul');
-  const nilai = async (c, status) => {
-    let alasan;
-    if (status !== 'standar') { alasan = prompt(`Alasan ${status === 'deviasi' ? 'deviasi' : 'klausul tidak ada'} (${c.kode}):`); if (!alasan) return; }
-    setGalat('');
-    try { await kirim('PUT', `/kontrak/${k.id}/klausul/${c.klausul_id}`, { status, alasan }); selesai(); } catch (e) { setGalat(e.message); }
-  };
+  const [nilaiKlausul, setNilai] = useState(null); // { c, status }
   const s = k.skor_risiko;
   return (
     <section className="kartu" aria-labelledby="h-klausul">
@@ -137,11 +132,14 @@ export function KlausulSkor({ k, selesai }) {
       <p>Skor {s.skor} → saran <strong>{s.saran}</strong> (penilaian akhir tetap di kolom Tingkat risiko).</p>
       {s.faktor.length > 0 && <ul>{s.faktor.map((f) => <li key={f.nama}>{f.nama} (+{f.poin})</li>)}</ul>}
       {galat && <p className="galat" role="alert">{galat}</p>}
+      {nilaiKlausul && <FormIsian judul={`${nilaiKlausul.c.kode}: ${nilaiKlausul.status === 'deviasi' ? 'deviasi' : 'klausul tidak ada'}`} onTutup={() => setNilai(null)}
+        onKirim={(v) => kirim('PUT', `/kontrak/${k.id}/klausul/${nilaiKlausul.c.klausul_id}`, { status: nilaiKlausul.status, alasan: v.alasan }).then(selesai)}
+        kolom={[{ n: 'alasan', label: 'Alasan (wajib)', area: true, wajib: true, maks: 1000 }]} />}
       {k.klausul.length > 0 && <div className="tabel-bungkus"><table>
         <thead><tr><th>Klausul</th><th>Status</th><th><span className="sr">Aksi</span></th></tr></thead>
         <tbody>{k.klausul.map((c) => (
           <tr key={c.klausul_id}><td><strong>{c.kode}</strong> {c.judul}{c.wajib && ' *'}{c.alasan && <div className="sub">{c.alasan}</div>}</td><td>{c.status.replace('_', ' ')}</td>
-            <td>{bisaNilai && <div className="baris">{['standar', 'deviasi', 'tidak_ada'].map((st) => <button key={st} className="btn kecil" onClick={() => nilai(c, st)}>{st.replace('_', ' ')}</button>)}</div>}</td></tr>))}</tbody></table></div>}
+            <td>{bisaNilai && <div className="baris">{['standar', 'deviasi', 'tidak_ada'].map((st) => <button key={st} className="btn kecil" onClick={() => (st === 'standar' ? kirim('PUT', `/kontrak/${k.id}/klausul/${c.klausul_id}`, { status: st }).then(selesai).catch((e) => setGalat(e.message)) : setNilai({ c, status: st }))}>{st.replace('_', ' ')}</button>)}</div>}</td></tr>))}</tbody></table></div>}
     </section>
   );
 }
@@ -156,19 +154,18 @@ export function Kepatuhan() {
   const aksi = (fn) => async () => { setGalat(''); try { await fn(); d.muatUlang?.(); } catch (e) { setGalat(e.message); } };
   if (d.galat) return <p className="galat" role="alert">{d.galat.message}</p>;
   if (!d.data) return <p>Memuat…</p>;
-  const tambahInsiden = aksi(async () => { const t = prompt('Ringkasan insiden (tanpa data pribadi):'); if (t) await kirim('POST', '/pdp/insiden', { ringkasan: t }); });
-  const tambahPermintaan = aksi(async () => {
-    const jenis = prompt('Jenis (akses, koreksi, hapus, tarik_persetujuan, keberatan, portabilitas):'); const pemohon = jenis && prompt('Pemohon:');
-    if (pemohon) await kirim('POST', '/pdp/permintaan', { jenis, pemohon });
-  });
+  const [form, setForm] = useState(null);
+  const tutup = () => { setForm(null); d.muatUlang?.(); };
   return (
     <div className="tumpuk">
       <h1>Kepatuhan data pribadi (UU PDP)</h1>
       {galat && <p className="galat" role="alert">{galat}</p>}
-      <section className="kartu"><h2>Insiden data {kelola && <button className="btn kecil" onClick={tambahInsiden}>Catat</button>}</h2>
+      <section className="kartu"><h2>Insiden data {kelola && <button className="btn kecil" onClick={() => setForm('insiden')}>Catat</button>}</h2>
+        {form === 'insiden' && <FormIsian judul="Catat insiden" onTutup={tutup} onKirim={(v) => kirim('POST', '/pdp/insiden', v)} kolom={[{ n: 'ringkasan', label: 'Ringkasan (tanpa data pribadi)', area: true, wajib: true, maks: 1000 }]} />}
         {d.data.insiden.length === 0 ? <p className="kosong">Tidak ada.</p> : <ul>{d.data.insiden.map((i) => <li key={i.id}>{i.ringkasan} · batas lapor {waktu(i.batas_pemberitahuan)} · <strong>{i.status}</strong>
           {kelola && i.status === 'terbuka' && <> <button className="btn kecil" onClick={aksi(() => kirim('PATCH', `/pdp/insiden/${i.id}`, { status: 'dilaporkan' }))}>Tandai dilaporkan</button></>}</li>)}</ul>}</section>
-      <section className="kartu"><h2>Permintaan subjek data {kelola && <button className="btn kecil" onClick={tambahPermintaan}>Catat</button>}</h2>
+      <section className="kartu"><h2>Permintaan subjek data {kelola && <button className="btn kecil" onClick={() => setForm('permintaan')}>Catat</button>}</h2>
+        {form === 'permintaan' && <FormIsian judul="Catat permintaan subjek data" onTutup={tutup} onKirim={(v) => kirim('POST', '/pdp/permintaan', v)} kolom={[{ n: 'jenis', label: 'Jenis', opsi: ['akses', 'koreksi', 'hapus', 'tarik_persetujuan', 'keberatan', 'portabilitas'].map((x) => [x, x.replace('_', ' ')]) }, { n: 'pemohon', label: 'Pemohon', wajib: true, maks: 150 }, { n: 'catatan', label: 'Catatan', area: true, maks: 500 }]} />}
         {d.data.permintaan.length === 0 ? <p className="kosong">Tidak ada.</p> : <ul>{d.data.permintaan.map((p) => <li key={p.id}>{p.jenis} · {p.pemohon} · batas {tanggal(p.batas)} · <strong>{p.status}</strong>
           {kelola && ['baru', 'diproses'].includes(p.status) && <> <button className="btn kecil" onClick={aksi(() => kirim('PATCH', `/pdp/permintaan/${p.id}`, { status: 'selesai' }))}>Selesai</button></>}</li>)}</ul>}</section>
       <section className="kartu"><h2>Register pemrosesan (RoPA)</h2>

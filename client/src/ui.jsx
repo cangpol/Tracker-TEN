@@ -132,3 +132,28 @@ export function useHash() {
   }, []);
   return h.replace(/^#/, '');
 }
+
+/** Form isian sebaris pengganti prompt(): label, validasi bawaan peramban, galat server tampil di tempat. kolom: [{ n, label, tipe, opsi, wajib, nilai, maks, area }] */
+export function FormIsian({ judul, kolom, tombol = 'Simpan', onKirim, onTutup }) {
+  const [f, setF] = useState(() => Object.fromEntries(kolom.map((c) => [c.n, c.nilai ?? (c.opsi ? c.opsi[0][0] : '')])));
+  const [galat, setGalat] = useState(''); const [proses, setProses] = useState(false);
+  const kirimForm = async (e) => {
+    e.preventDefault(); setGalat(''); setProses(true);
+    try { await onKirim(f); onTutup(); } catch (err) { setGalat(err.message); setProses(false); }
+  };
+  return (
+    <form className="form" onSubmit={kirimForm} aria-label={judul} style={{ marginTop: 12 }}>
+      <h3>{judul}</h3>
+      {galat && <p className="galat" role="alert">{galat}</p>}
+      <div className="kelompok">
+        {kolom.map((c) => (
+          <label key={c.n} className={c.area ? 'lebar' : undefined}>{c.label}
+            {c.opsi ? <select value={f[c.n]} onChange={(e) => setF({ ...f, [c.n]: e.target.value })}>{c.opsi.map(([v, l]) => <option key={v} value={v}>{l}</option>)}</select>
+              : c.area ? <textarea rows={3} value={f[c.n]} required={c.wajib} maxLength={c.maks} onChange={(e) => setF({ ...f, [c.n]: e.target.value })} />
+              : <input type={c.tipe ?? 'text'} value={f[c.n]} required={c.wajib} maxLength={c.maks} min={c.min} max={c.max} onChange={(e) => setF({ ...f, [c.n]: e.target.value })} />}
+          </label>))}
+      </div>
+      <div className="baris"><button className="btn utama" disabled={proses}>{proses ? 'Menyimpan…' : tombol}</button><button type="button" className="btn" onClick={onTutup}>Batal</button></div>
+    </form>
+  );
+}

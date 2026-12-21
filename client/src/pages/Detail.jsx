@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { get, kirim } from '../api.js';
 import { Pelaksanaan } from './Fase3.jsx';
 import { UnggahBerkas, BandingVersi, Penandatanganan, KlausulSkor } from './Fase2.jsx';
-import { useSaya, Ikon, Tingkat, StatusLencana, StatusSla, Tanda, Status, useData, tanggal, waktu, sisaTeks, uang, STATUS_LABEL, KATEGORI_LABEL, TAHAP_LABEL, JENIS_KONTRAK_LABEL } from '../ui.jsx';
+import { FormIsian, useSaya, Ikon, Tingkat, StatusLencana, StatusSla, Tanda, Status, useData, tanggal, waktu, sisaTeks, uang, STATUS_LABEL, KATEGORI_LABEL, TAHAP_LABEL, JENIS_KONTRAK_LABEL } from '../ui.jsx';
 
 const TAHAP_PERSETUJUAN = ['review_legal', 'review_finance', 'persetujuan_direksi'];
 const BERISIKO = ['diputus', 'dibatalkan', 'ditolak', 'arsip'];
@@ -279,6 +279,7 @@ const NAMA_PERAN = { legal: 'Legal', finance: 'Finance', direksi: 'Direksi' };
 function Penyetuju({ k, selesai }) {
   const saya = useSaya();
   const [f, setF] = useState({ tahap: 'finance', pengguna_id: '' });
+  const [bukaKonflik, setBukaKonflik] = useState(false);
   const [galat, setGalat] = useState('');
   const [proses, setProses] = useState(false);
   const bisaTugaskan = k.calon_penyetuju.length > 0;
@@ -316,9 +317,10 @@ function Penyetuju({ k, selesai }) {
           <div><button className="btn" disabled={proses || !f.pengguna_id}>Tugaskan</button></div>
         </form>
       )}
-      {bisaKonflik && (
-        <div><button className="btn kecil" disabled={proses} onClick={() => { const c = prompt('Jelaskan konflik kepentingan Anda atas kontrak ini (tercatat, Legal diberi tahu):'); if (c && c.trim()) jalan(() => kirim('POST', `/kontrak/${k.id}/konflik`, { catatan: c.trim() })); }}>Nyatakan konflik kepentingan</button></div>
-      )}
+      {bisaKonflik && (bukaKonflik
+        ? <FormIsian judul="Nyatakan konflik kepentingan" tombol="Nyatakan" kolom={[{ n: 'catatan', label: 'Jelaskan konflik kepentingan Anda atas kontrak ini (tercatat, Legal diberi tahu)', area: true, wajib: true, maks: 2000 }]}
+          onKirim={(v) => kirim('POST', `/kontrak/${k.id}/konflik`, { catatan: v.catatan.trim() }).then(() => selesai())} onTutup={() => setBukaKonflik(false)} />
+        : <div><button className="btn kecil" onClick={() => setBukaKonflik(true)}>Nyatakan konflik kepentingan</button></div>)}
     </section>
   );
 }

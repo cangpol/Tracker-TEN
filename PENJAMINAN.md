@@ -40,7 +40,7 @@ Dokumen ini **bukan** sertifikasi, hasil pentest, atau nasihat hukum. Isinya pen
 ## 4. Tinjauan WCAG 2.1 AA (pemeriksaan kode, belum diuji dengan pembaca layar)
 
 - Ada: label form, `role="alert"` untuk galat, fokus terlihat (`:focus-visible`), `prefers-reduced-motion`, tautan beranda berlabel.
-- Celah: beberapa aksi di panel baru memakai `prompt()` (tidak ramah pembaca layar, tanpa validasi inline): `Fase2.jsx` (klausul, PDP), `Fase3.jsx` (kewajiban, evaluasi). Ganti dengan form. Kontras warna dan urutan fokus belum diukur. Tabel diff berkas hanya dibedakan warna latar selain tanda `+`/`−` (sudah ada tanda, cukup).
+- Celah: `prompt()` sudah diganti form sebaris (`FormIsian` di `client/src/ui.jsx`). Kontras warna dan urutan fokus belum diukur.
 - Perlu: uji dengan NVDA/VoiceOver dan alat otomatis (axe) pada tiap halaman.
 
 ## 5. Daftar keputusan terbuka dari pemilik
@@ -54,5 +54,5 @@ Matriks DoA (jabatan dan batas nilai), penyedia TTE/PSrE dan e-meterai, SSO (Goo
 - [ ] `CLAMD_HOST` + `PINDAI_WAJIB=1`
 - [ ] Backup terjadwal dan uji pulih tercatat; salinan `hash_terakhir` audit di luar sistem
 - [ ] Pentest independen selesai, temuan kritis/tinggi ditutup
-- [ ] Audit WCAG selesai; `prompt()` diganti form
+- [ ] Audit WCAG selesai
 - [ ] DPO ditunjuk; RoPA diisi; prosedur insiden diuji

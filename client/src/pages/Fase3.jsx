@@ -1,7 +1,7 @@
 // Fase 3: panel pelaksanaan di Detail, halaman Laporan (manajemen, impor CSV, tinjauan akses, keutuhan audit).
 import { useState } from 'react';
 import { get, kirim } from '../api.js';
-import { useSaya, bisa, useData, tanggal, STATUS_LABEL } from '../ui.jsx';
+import { FormIsian, useSaya, bisa, useData, tanggal, STATUS_LABEL } from '../ui.jsx';
 
 /** Kewajiban/tonggak/laporan dan evaluasi mitra untuk kontrak Aktif. */
 export function Pelaksanaan({ k, selesai }) {
@@ -10,15 +10,7 @@ export function Pelaksanaan({ k, selesai }) {
   if (!k.kewajiban?.length && !k.evaluasi?.length && !aktif) return null;
   const kelola = bisa(saya, 'kelola_pelaksanaan');
   const jalan = (fn) => async () => { setGalat(''); try { await fn(); selesai(); } catch (e) { setGalat(e.message); } };
-  const tambah = jalan(async () => {
-    const jenis = prompt('Jenis (kewajiban, tonggak, laporan):', 'kewajiban'); const deskripsi = jenis && prompt('Deskripsi:');
-    const target = deskripsi && prompt('Tanggal target (YYYY-MM-DD):');
-    if (target) await kirim('POST', `/kontrak/${k.id}/kewajiban`, { jenis, deskripsi, tanggal_target: target });
-  });
-  const nilai = jalan(async () => {
-    const periode = prompt('Periode (mis. 2026-Q1):'); const skor = periode && prompt('Skor 1–5:');
-    if (skor) await kirim('POST', `/kontrak/${k.id}/evaluasi`, { periode, skor: Number(skor), catatan: prompt('Catatan (opsional):') ?? '' });
-  });
+  const [form, setForm] = useState(null);
   const hari = new Date().toISOString().slice(0, 10);
   return (
     <section className="kartu" aria-labelledby="h-pel">
@@ -31,7 +23,12 @@ export function Pelaksanaan({ k, selesai }) {
             {kelola && !w.selesai_pada && <> <button className="btn kecil" onClick={jalan(() => kirim('POST', `/kewajiban/${w.id}/selesai`))}>Tandai selesai</button></>}</li>;
         })}</ul>)}
       {k.evaluasi?.length > 0 && <><h3>Evaluasi mitra</h3><ul>{k.evaluasi.map((e) => <li key={e.id}>{e.periode}: {e.skor}/5{e.catatan && ` · ${e.catatan}`}</li>)}</ul></>}
-      {kelola && aktif && <div className="baris"><button className="btn" onClick={tambah}>Tambah kewajiban</button><button className="btn" onClick={nilai}>Evaluasi mitra</button></div>}
+      {kelola && aktif && !form && <div className="baris"><button className="btn" onClick={() => setForm('kewajiban')}>Tambah kewajiban</button><button className="btn" onClick={() => setForm('evaluasi')}>Evaluasi mitra</button></div>}
+      {form === 'kewajiban' && <FormIsian judul="Tambah kewajiban" onTutup={() => setForm(null)} onKirim={(v) => kirim('POST', `/kontrak/${k.id}/kewajiban`, v).then(selesai)}
+        kolom={[{ n: 'jenis', label: 'Jenis', opsi: [['kewajiban', 'Kewajiban'], ['tonggak', 'Tonggak'], ['laporan', 'Laporan']] }, { n: 'tanggal_target', label: 'Tanggal target', tipe: 'date', wajib: true },
+          { n: 'deskripsi', label: 'Deskripsi', area: true, wajib: true, maks: 1000 }]} />}
+      {form === 'evaluasi' && <FormIsian judul="Evaluasi mitra" onTutup={() => setForm(null)} onKirim={(v) => kirim('POST', `/kontrak/${k.id}/evaluasi`, { ...v, skor: Number(v.skor) }).then(selesai)}
+        kolom={[{ n: 'periode', label: 'Periode (mis. 2026 atau 2026-Q1)', wajib: true, maks: 7 }, { n: 'skor', label: 'Skor (1–5)', tipe: 'number', min: 1, max: 5, wajib: true }, { n: 'catatan', label: 'Catatan', area: true, maks: 2000 }]} />}
     </section>
   );
 }

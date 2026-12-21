@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { get, kirim } from '../api.js';
-import { Ikon, Status, useData, useSaya, bisa, tanggal } from '../ui.jsx';
+import { FormIsian, Ikon, Status, useData, useSaya, bisa, tanggal } from '../ui.jsx';
 
 const PENERIMA = { pic: 'PIC divisi', legal: 'Legal', direksi: 'Direksi' };
 const ACUAN = { berakhir: 'Tanggal berakhir', notice: 'Batas notice' };
@@ -25,6 +25,7 @@ function Divisi() {
     if (await a.jalan(() => kirim('POST', '/divisi', f), 'Divisi ditambahkan.')) { setF({ kode: '', nama: '' }); s.muatUlang(); }
   };
   const ubah = async (d, body, ok) => { if (await a.jalan(() => kirim('PATCH', `/divisi/${d.id}`, body), ok)) s.muatUlang(); };
+  const [ed, setEd] = useState(null);
   return (
     <section className="kartu tumpuk" aria-labelledby="h-divisi">
       <div><h2 id="h-divisi">Divisi</h2><p style={{ margin: '4px 0 0', color: 'var(--muted)' }}>Divisi yang dinonaktifkan tidak muncul di pilihan baru, tetapi kontrak lama tetap utuh.</p></div>
@@ -37,11 +38,12 @@ function Divisi() {
               <td><strong>{d.kode}</strong></td><td>{d.nama}</td><td>{d.pengguna_aktif}</td><td>{d.kontrak}</td>
               <td>{d.aktif ? <span className="lencana hijau">Aktif</span> : <span className="lencana netral">Nonaktif</span>}</td>
               <td><div className="baris">
-                <button className="btn kecil" disabled={a.proses} onClick={() => { const n = prompt('Nama baru divisi:', d.nama); if (n && n.trim()) ubah(d, { nama: n.trim() }, 'Nama divisi diubah.'); }}>Ubah nama</button>
+                <button className="btn kecil" disabled={a.proses} onClick={() => setEd(d)}>Ubah nama</button>
                 <button className="btn kecil" disabled={a.proses} onClick={() => ubah(d, { aktif: !d.aktif }, d.aktif ? 'Divisi dinonaktifkan.' : 'Divisi diaktifkan.')}>{d.aktif ? 'Nonaktifkan' : 'Aktifkan'}</button>
               </div></td>
             </tr>))}</tbody></table></div>
       )}
+      {ed && <FormIsian key={ed.id} judul={`Ubah nama divisi ${ed.kode}`} onTutup={() => setEd(null)} onKirim={(v) => kirim('PATCH', `/divisi/${ed.id}`, { nama: v.nama.trim() }).then(() => s.muatUlang())} kolom={[{ n: 'nama', label: 'Nama divisi', nilai: ed.nama, wajib: true, maks: 100 }]} />}
       <form className="form" onSubmit={tambah}>
         <h3>Tambah divisi</h3>
         <div className="kelompok">
@@ -63,6 +65,7 @@ function AturanReminder() {
     if (await a.jalan(() => kirim('POST', '/aturan-reminder', { ...f, hari_sebelum: Number(f.hari_sebelum) }), 'Aturan ditambahkan.')) s.muatUlang();
   };
   const ubah = async (r, body) => { if (await a.jalan(() => kirim('PATCH', `/aturan-reminder/${r.id}`, body), 'Aturan diperbarui.')) s.muatUlang(); };
+  const [ed, setEd] = useState(null);
   return (
     <section className="kartu tumpuk" aria-labelledby="h-aturan">
       <div><h2 id="h-aturan">Aturan reminder</h2>
@@ -76,11 +79,12 @@ function AturanReminder() {
               <td>{ACUAN[r.acuan]}</td><td>H-{r.hari_sebelum}</td><td>{PENERIMA[r.peran_penerima]}</td>
               <td>{r.aktif ? <span className="lencana hijau">Aktif</span> : <span className="lencana netral">Nonaktif</span>}</td>
               <td><div className="baris">
-                <button className="btn kecil" disabled={a.proses} onClick={() => { const n = prompt('Hari sebelum (1–3650):', r.hari_sebelum); if (n) ubah(r, { hari_sebelum: Number(n) }); }}>Ubah hari</button>
+                <button className="btn kecil" disabled={a.proses} onClick={() => setEd(r)}>Ubah hari</button>
                 <button className="btn kecil" disabled={a.proses} onClick={() => ubah(r, { aktif: !r.aktif })}>{r.aktif ? 'Nonaktifkan' : 'Aktifkan'}</button>
               </div></td>
             </tr>))}</tbody></table></div>
       )}
+      {ed && <FormIsian key={ed.id} judul="Ubah hari sebelum" onTutup={() => setEd(null)} onKirim={(v) => kirim('PATCH', `/aturan-reminder/${ed.id}`, { hari_sebelum: Number(v.hari) }).then(() => s.muatUlang())} kolom={[{ n: 'hari', label: 'Hari sebelum (1–3650)', tipe: 'number', min: 1, max: 3650, nilai: String(ed.hari_sebelum), wajib: true }]} />}
       <form className="form" onSubmit={tambah}>
         <h3>Tambah aturan</h3>
         <div className="kelompok">
@@ -103,6 +107,7 @@ function HariLibur() {
     if (await a.jalan(() => kirim('POST', '/hari-libur', f), 'Hari libur ditambahkan.')) { setF({ tanggal: '', keterangan: '' }); s.muatUlang(); }
   };
   const ubah = async (h, body, ok) => { if (await a.jalan(() => kirim('PATCH', `/hari-libur/${h.id}`, body), ok)) s.muatUlang(); };
+  const [ed, setEd] = useState(null);
   return (
     <section className="kartu tumpuk" aria-labelledby="h-libur">
       <div><h2 id="h-libur">Hari libur</h2>
@@ -116,11 +121,12 @@ function HariLibur() {
               <td>{tanggal(h.tanggal)}</td><td>{h.keterangan}</td>
               <td>{h.aktif ? <span className="lencana hijau">Aktif</span> : <span className="lencana netral">Nonaktif</span>}</td>
               <td><div className="baris">
-                <button className="btn kecil" disabled={a.proses} onClick={() => { const n = prompt('Keterangan baru:', h.keterangan); if (n && n.trim()) ubah(h, { keterangan: n.trim() }, 'Keterangan diubah.'); }}>Ubah keterangan</button>
+                <button className="btn kecil" disabled={a.proses} onClick={() => setEd(h)}>Ubah keterangan</button>
                 <button className="btn kecil" disabled={a.proses} onClick={() => ubah(h, { aktif: !h.aktif }, h.aktif ? 'Hari libur dinonaktifkan.' : 'Hari libur diaktifkan.')}>{h.aktif ? 'Nonaktifkan' : 'Aktifkan'}</button>
               </div></td>
             </tr>))}</tbody></table></div>
       ))}
+      {ed && <FormIsian key={ed.id} judul="Ubah keterangan hari libur" onTutup={() => setEd(null)} onKirim={(v) => kirim('PATCH', `/hari-libur/${ed.id}`, { keterangan: v.keterangan.trim() }).then(() => s.muatUlang())} kolom={[{ n: 'keterangan', label: 'Keterangan', nilai: ed.keterangan, wajib: true, maks: 150 }]} />}
       <form className="form" onSubmit={tambah}>
         <h3>Tambah hari libur</h3>
         <div className="kelompok">
