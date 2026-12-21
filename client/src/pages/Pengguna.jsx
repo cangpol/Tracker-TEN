@@ -49,6 +49,10 @@ export default function Pengguna() {
     const r = await jalan(() => kirim('POST', `/pengguna/${p.id}/reset-sandi`));
     if (r) setInfo({ nama: p.nama, sandi: r.sandi_sementara });
   };
+  const resetMfa = (p) => {
+    if (!confirm(`Reset MFA ${p.nama}? Sesi aktifnya diputus dan perangkat lama tidak berlaku.`)) return;
+    return jalan(() => kirim('POST', `/pengguna/${p.id}/reset-mfa`), () => 'MFA direset.');
+  };
   const aktifkan = (p, aktif) => {
     if (!aktif && !confirm(`Nonaktifkan ${p.nama}? Sesi yang sedang berjalan langsung berakhir.`)) return;
     return jalan(() => kirim('PATCH', `/pengguna/${p.id}`, { aktif }), () => (aktif ? 'Akun diaktifkan.' : 'Akun dinonaktifkan.'));
@@ -108,6 +112,7 @@ export default function Pengguna() {
                   <td>{p.id === saya.id ? <span className="sub">Akun Anda</span> : (
                     <div className="baris">
                       {p.aktif && <button className="btn kecil" disabled={proses} onClick={() => reset(p)}>Reset sandi</button>}
+                      {p.aktif && p.mfa_aktif && !p.demo && <button className="btn kecil" disabled={proses} onClick={() => resetMfa(p)}>Reset MFA</button>}
                       <button className="btn kecil" disabled={proses} onClick={() => aktifkan(p, !p.aktif)}>{p.aktif ? 'Nonaktifkan' : 'Aktifkan'}</button>
                     </div>)}</td>
                 </tr>))}</tbody></table></div>

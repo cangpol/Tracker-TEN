@@ -21,6 +21,7 @@ export async function mulai({ kirimEmail = null } = {}) {
   const db = bukaDb({ url, skema });
   await migrasi(db);
   await db.jalankan("UPDATE pengaturan SET nilai = 'drive.example,docs.example' WHERE kunci = 'domain_tautan_diizinkan'");
+  await db.jalankan("UPDATE pengaturan SET nilai = '0' WHERE kunci IN ('wajib_pernyataan_konflik', 'wajib_due_diligence', 'wajib_data_penandatanganan')"); // tes lama tidak mengirim pernyataan; tes khusus menyalakannya
   const server = buatApp(db, { kirimEmail }).listen(0, '127.0.0.1');
   await new Promise((r) => server.once('listening', r));
   const origin = `http://127.0.0.1:${server.address().port}`;

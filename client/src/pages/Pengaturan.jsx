@@ -164,6 +164,73 @@ function Ambang() {
   );
 }
 
+/** Matriks kewenangan (DoA): aturan yang menambah syarat Finance/Direksi. Diubah Direksi; lainnya hanya melihat. */
+function Kewenangan({ ubah }) {
+  const s = useData(() => get('/kewenangan'), []);
+  const master = useData(() => get('/master'), []);
+  const a = useAksi();
+  const KOSONG = { nama: '', jenis_dokumen: '', risiko: '', nilai_min: '0', nilai_maks: '', wajib_finance: false, wajib_direksi: true };
+  const [f, setF] = useState(KOSONG);
+  const [sim, setSim] = useState({ jenis: 'MoU', risiko: 'sedang', nilai: '0', hasil: null });
+  const tambah = async (e) => {
+    e.preventDefault();
+    const body = { ...f, jenis_dokumen: f.jenis_dokumen || null, risiko: f.risiko || null, nilai_maks: f.nilai_maks === '' ? null : f.nilai_maks };
+    if (await a.jalan(() => kirim('POST', '/kewenangan', body), 'Aturan ditambahkan.')) { setF(KOSONG); s.muatUlang(); }
+  };
+  const aktifkan = async (r) => { if (await a.jalan(() => kirim('PATCH', `/kewenangan/${r.id}`, { aktif: !r.aktif }), r.aktif ? 'Aturan dinonaktifkan.' : 'Aturan diaktifkan.')) s.muatUlang(); };
+  const simulasi = async (e) => {
+    e.preventDefault();
+    const h = await a.jalan(() => get(`/kewenangan/simulasi?jenis=${encodeURIComponent(sim.jenis)}&risiko=${sim.risiko}&nilai=${encodeURIComponent(sim.nilai)}`));
+    if (h) setSim({ ...sim, hasil: h.tahap });
+  };
+  const jenis = master.data?.jenis_dokumen ?? [];
+  const NAMA = { legal: 'Legal', finance: 'Finance', direksi: 'Direksi' };
+  return (
+    <section className="kartu tumpuk" aria-labelledby="h-doa">
+      <div><h2 id="h-doa">Matriks kewenangan</h2><p style={{ margin: '4px 0 0', color: 'var(--muted)' }}>Aturan di sini hanya menambah syarat persetujuan. Aturan dasar tetap berlaku: bernilai wajib Finance; risiko tinggi atau di atas ambang wajib Direksi. Perubahan tercatat di audit log.</p></div>
+      <Umpan a={a} /><Status s={s} />
+      {s.data && (s.data.length === 0 ? <p className="sub" style={{ margin: 0 }}>Belum ada aturan tambahan.</p> : (
+        <div className="tabel-bungkus"><table>
+          <thead><tr><th>Aturan</th><th>Jenis</th><th>Risiko</th><th>Rentang nilai</th><th>Wajib</th><th>Status</th>{ubah && <th><span className="sr">Aksi</span></th>}</tr></thead>
+          <tbody>{s.data.map((r) => (
+            <tr key={r.id} style={r.aktif ? undefined : { opacity: 0.6 }}>
+              <td><strong>{r.nama}</strong></td><td>{r.jenis_dokumen ?? 'Semua'}</td><td>{r.risiko ?? 'Semua'}</td>
+              <td>{Number(r.nilai_min).toLocaleString('id-ID')} – {r.nilai_maks == null ? '∞' : Number(r.nilai_maks).toLocaleString('id-ID')}</td>
+              <td>{[r.wajib_finance && 'Finance', r.wajib_direksi && 'Direksi'].filter(Boolean).join(' + ')}</td>
+              <td>{r.aktif ? <span className="lencana hijau">Aktif</span> : <span className="lencana netral">Nonaktif</span>}</td>
+              {ubah && <td><button className="btn kecil" disabled={a.proses} onClick={() => aktifkan(r)}>{r.aktif ? 'Nonaktifkan' : 'Aktifkan'}</button></td>}
+            </tr>))}</tbody></table></div>
+      ))}
+      <form className="form" onSubmit={simulasi}>
+        <h3>Simulasi tahap persetujuan</h3>
+        <div className="kelompok">
+          <label>Jenis dokumen<select value={sim.jenis} onChange={(e) => setSim({ ...sim, jenis: e.target.value, hasil: null })}>{jenis.map((j) => <option key={j}>{j}</option>)}</select></label>
+          <label>Risiko<select value={sim.risiko} onChange={(e) => setSim({ ...sim, risiko: e.target.value, hasil: null })}>{['rendah', 'sedang', 'tinggi'].map((j) => <option key={j}>{j}</option>)}</select></label>
+          <label>Nilai kontrak<input inputMode="decimal" value={sim.nilai} onChange={(e) => setSim({ ...sim, nilai: e.target.value, hasil: null })} /></label>
+        </div>
+        <div><button className="btn" disabled={a.proses}>Lihat tahap</button>{sim.hasil && <span style={{ marginLeft: 12 }}>{sim.hasil.map((t) => NAMA[t]).join(' → ')} → Tanda tangan</span>}</div>
+      </form>
+      {ubah && (
+        <form className="form" onSubmit={tambah}>
+          <h3>Tambah aturan</h3>
+          <div className="kelompok">
+            <label>Nama<input value={f.nama} onChange={(e) => setF({ ...f, nama: e.target.value })} required maxLength={150} /></label>
+            <label>Jenis dokumen<select value={f.jenis_dokumen} onChange={(e) => setF({ ...f, jenis_dokumen: e.target.value })}><option value="">Semua</option>{jenis.map((j) => <option key={j}>{j}</option>)}</select></label>
+            <label>Risiko<select value={f.risiko} onChange={(e) => setF({ ...f, risiko: e.target.value })}><option value="">Semua</option>{['rendah', 'sedang', 'tinggi'].map((j) => <option key={j}>{j}</option>)}</select></label>
+            <label>Nilai minimum<input inputMode="decimal" value={f.nilai_min} onChange={(e) => setF({ ...f, nilai_min: e.target.value })} /></label>
+            <label>Nilai di bawah (kosong = tanpa batas)<input inputMode="decimal" value={f.nilai_maks} onChange={(e) => setF({ ...f, nilai_maks: e.target.value })} /></label>
+          </div>
+          <div className="baris">
+            <label style={{ display: 'flex', gap: 6 }}><input type="checkbox" checked={f.wajib_finance} onChange={(e) => setF({ ...f, wajib_finance: e.target.checked })} style={{ width: 'auto' }} />Wajib Finance</label>
+            <label style={{ display: 'flex', gap: 6 }}><input type="checkbox" checked={f.wajib_direksi} onChange={(e) => setF({ ...f, wajib_direksi: e.target.checked })} style={{ width: 'auto' }} />Wajib Direksi</label>
+          </div>
+          <div><button className="btn utama" disabled={a.proses}><Ikon n="tambah" />Tambah aturan</button></div>
+        </form>
+      )}
+    </section>
+  );
+}
+
 export default function Pengaturan() {
   const saya = useSaya();
   return (
@@ -173,6 +240,7 @@ export default function Pengaturan() {
         {bisa(saya, 'kelola_divisi') && <Divisi />}
         {bisa(saya, 'kelola_master_bisnis') && <Ambang />}
         {bisa(saya, 'kelola_master_bisnis') && <AturanReminder />}
+        {bisa(saya, 'lihat_kewenangan') && <Kewenangan ubah={bisa(saya, 'kelola_kewenangan')} />}
         {bisa(saya, 'kelola_hari_libur') && <HariLibur />}
       </div>
     </>

@@ -11,10 +11,12 @@ const KOLOM = 'id, nama, email, peran, divisi_id, aktif, wajib_ganti, demo, tera
 
 // Aksi yang dianggap log keamanan (dilihat Admin Sistem). Log kontrak dilihat Legal.
 const AKSI_KEAMANAN = ['login', 'login_demo', 'login_gagal', 'logout', 'akses_ditolak', 'transisi_dilarang', 'sandi_diganti', 'sandi_gagal_ganti',
-  'pengguna_dibuat', 'pengguna_diubah', 'pengguna_dinonaktifkan', 'pengguna_diaktifkan', 'sandi_direset', 'peran_diminta', 'peran_disetujui', 'peran_ditolak',
+  'pengguna_dibuat', 'pengguna_diubah', 'pengguna_dinonaktifkan', 'pengguna_diaktifkan', 'sandi_direset', 'mfa_direset', 'mfa_disiapkan', 'mfa_diaktifkan', 'mfa_diverifikasi', 'mfa_gagal', 'delegasi_dibuat', 'delegasi_dicabut', 'peran_diminta', 'peran_disetujui', 'peran_ditolak',
   'divisi_dibuat', 'divisi_diubah'];
 const AKSI_KONTRAK = ['kontrak_dibuat', 'kontrak_diubah', 'transisi_status', 'transisi_ditolak', 'perpanjangan', 'job_berakhir',
-  'dokumen_ditambah', 'dokumen_dibuka', 'dokumen_diarsipkan', 'ekspor', 'pengaturan_diubah', 'aturan_reminder_dibuat', 'aturan_reminder_diubah'];
+  'dokumen_ditambah', 'dokumen_dibuka', 'dokumen_diarsipkan', 'ekspor', 'pengaturan_diubah', 'aturan_reminder_dibuat', 'aturan_reminder_diubah', 'kewenangan_dibuat', 'kewenangan_diubah', 'entitas_dibuat', 'entitas_diubah', 'counterparty_diubah', 'due_diligence_dicatat', 'penandatanganan_dicatat', 'dokumen_dibanding', 'klausul_dibuat', 'klausul_diubah', 'klausul_dinilai', 'ropa_dicatat', 'hak_subjek_dicatat', 'insiden_dicatat', 'legal_hold_diubah', 'klasifikasi_diubah', 'integritas_gagal',
+  'persetujuan_dibatalkan', 'persetujuan_kedaluwarsa', 'eskalasi_sla', 'penugasan_dibuat', 'penugasan_dicabut', 'konflik_dinyatakan',
+  'perpanjangan_diajukan', 'perpanjangan_diputuskan', 'perpanjangan_ditarik', 'perpanjangan_basi'];
 
 export function pasangPengguna(api, { db, catat, izin }) {
   const adminAktif = async (q = db) => (await q.satu("SELECT count(*)::int AS n FROM pengguna WHERE peran = 'admin_sistem' AND aktif")).n;
@@ -44,7 +46,7 @@ export function pasangPengguna(api, { db, catat, izin }) {
   api.get('/pengguna', izin('kelola_pengguna'), async (_req, res, next) => {
     try {
       res.json({
-        pengguna: (await db.q(`SELECT p.id, p.nama, p.email, p.peran, p.divisi_id, d.nama AS divisi_nama, p.aktif, p.wajib_ganti, p.demo, p.terakhir_login
+        pengguna: (await db.q(`SELECT p.id, p.nama, p.email, p.peran, p.divisi_id, d.nama AS divisi_nama, p.aktif, p.wajib_ganti, p.mfa_aktif, p.demo, p.terakhir_login
           FROM pengguna p LEFT JOIN divisi d ON d.id = p.divisi_id ORDER BY p.aktif DESC, p.nama`)).map((p) => ({ ...p, peran_label: LABEL_PERAN[p.peran] })),
         permintaan: await db.q(`SELECT r.id, r.pengguna_id, u.nama AS pengguna_nama, r.peran_lama, r.peran_baru, r.diminta_oleh, m.nama AS diminta_nama, r.waktu
           FROM permintaan_peran r JOIN pengguna u ON u.id = r.pengguna_id JOIN pengguna m ON m.id = r.diminta_oleh
@@ -132,6 +134,21 @@ export function pasangPengguna(api, { db, catat, izin }) {
     } catch (e) { next(e); }
   });
 
+  // Perangkat MFA hilang: kosongkan MFA dan putuskan sesi aktif; pengguna wajib mendaftar ulang (peran istimewa) saat masuk berikutnya.
+  api.post('/pengguna/:id/reset-mfa', izin('kelola_pengguna'), async (req, res, next) => {
+    try {
+      const p = await cari(req.params.id);
+      tidakDemo(p);
+      if (p.id === req.pengguna.id) tolak('Admin tidak dapat mereset MFA sendiri. Minta Admin Sistem lain.', 403, 'dilarang');
+      await db.tx(async (t) => {
+        await t.jalankan('UPDATE pengguna SET mfa_rahasia = NULL, mfa_aktif = false, mfa_langkah = 0 WHERE id = $1', [p.id]);
+        await t.jalankan("DELETE FROM sesi WHERE data->>'penggunaId' = $1 OR data->'mfaTertunda'->>'id' = $1", [String(p.id)]);
+        await catat(req, 'mfa_direset', 'pengguna', p.id, null, t);
+      });
+      res.json({ ok: true });
+    } catch (e) { next(e); }
+  });
+
   // Persetujuan orang kedua untuk peran istimewa.
   api.post('/permintaan-peran/:id/:keputusan', izin('kelola_pengguna'), async (req, res, next) => {
     try {
@@ -180,12 +197,14 @@ export function pasangPengguna(api, { db, catat, izin }) {
           aktif: await n('SELECT count(*)::int AS n FROM pengguna WHERE aktif'),
           nonaktif: await n('SELECT count(*)::int AS n FROM pengguna WHERE NOT aktif'),
           belum_ganti_sandi: await n('SELECT count(*)::int AS n FROM pengguna WHERE aktif AND wajib_ganti'),
+          istimewa_tanpa_mfa: await n("SELECT count(*)::int AS n FROM pengguna WHERE aktif AND NOT demo AND NOT mfa_aktif AND peran IN ('admin_sistem','legal','finance','direksi')"),
           belum_pernah_login: await n('SELECT count(*)::int AS n FROM pengguna WHERE aktif AND terakhir_login IS NULL AND NOT demo'),
           per_peran: await Promise.all(PERAN.map(async (p) => ({ peran: p, label: LABEL_PERAN[p], jumlah: await n('SELECT count(*)::int AS n FROM pengguna WHERE aktif AND peran = $1', p) }))),
         },
         // Hanya jumlah akun per unit (tanpa data kontrak): unit tanpa PIC aktif tidak punya penerima notifikasi.
         per_unit: await db.q(`SELECT d.id, d.kode, d.nama, count(p.id)::int AS pic_aktif FROM divisi d
           LEFT JOIN pengguna p ON p.divisi_id = d.id AND p.peran = 'pic' AND p.aktif WHERE d.aktif GROUP BY d.id ORDER BY d.nama`),
+        mode: { demo_aktif: process.env.DEMO_MODE === '1', mfa_wajib: process.env.MFA_WAJIB ? process.env.MFA_WAJIB === '1' : process.env.NODE_ENV === 'production' },
         permintaan_peran_menunggu: await n("SELECT count(*)::int AS n FROM permintaan_peran WHERE status = 'menunggu'"),
         keamanan_24_jam: {
           login_berhasil: await n("SELECT count(*)::int AS n FROM audit_log WHERE aksi IN ('login','login_demo') AND waktu >= $1", sejak),

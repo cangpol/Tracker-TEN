@@ -6,6 +6,7 @@ const JENIS = {
   reminder_berakhir: ['oranye', 'jam', 'Masa berlaku'],
   reminder_notice: ['merah', 'waspada', 'Batas notice'],
   alur_kerja: ['aksen', 'pesawat', 'Alur kerja'],
+  eskalasi_sla: ['merah', 'waspada', 'Eskalasi SLA'],
 };
 
 export default function Notifikasi({ onBaca }) {

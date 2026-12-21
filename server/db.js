@@ -218,6 +218,203 @@ INSERT INTO pengaturan (kunci, nilai) VALUES
   ('sla_status_kelompok', '{"review_legal":"analisis","review_finance":"kajian_persetujuan","persetujuan_direksi":"kajian_persetujuan","menunggu_ttd":"ttd"}')
 ON CONFLICT (kunci) DO NOTHING;`,
   },
+  {
+    id: 4,
+    // MFA TOTP: rahasia tersimpan terenkripsi (AES-GCM, server/mfa.js); mfa_langkah = langkah TOTP terakhir yang dipakai (cegah pemakaian ulang kode).
+    sql: `
+ALTER TABLE pengguna ADD COLUMN mfa_rahasia text, ADD COLUMN mfa_aktif boolean NOT NULL DEFAULT false, ADD COLUMN mfa_langkah bigint NOT NULL DEFAULT 0;`,
+  },
+  {
+    id: 5,
+    // Perpanjangan berjenjang: usulan (tahap Finance/Direksi menurut nilai dan risiko) dan keputusannya (hanya tambah).
+    sql: `
+CREATE TABLE usulan_perpanjangan (
+  id integer GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+  kontrak_id integer NOT NULL REFERENCES kontrak(id),
+  tanggal_berakhir_baru date NOT NULL, tanggal_berakhir_dasar date NOT NULL, siklus_dasar integer NOT NULL,
+  tahap text[] NOT NULL, tahap_selesai integer NOT NULL DEFAULT 0,
+  status text NOT NULL DEFAULT 'menunggu' CHECK (status IN ('menunggu','disetujui','ditolak','dibatalkan')),
+  diajukan_oleh integer NOT NULL REFERENCES pengguna(id), diajukan_pada timestamptz NOT NULL DEFAULT now(),
+  catatan text, selesai_pada timestamptz
+);
+CREATE UNIQUE INDEX ux_usulan_perpanjangan_menunggu ON usulan_perpanjangan(kontrak_id) WHERE status = 'menunggu';
+CREATE TABLE persetujuan_perpanjangan (
+  id integer GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+  usulan_id integer NOT NULL REFERENCES usulan_perpanjangan(id),
+  tahap text NOT NULL CHECK (tahap IN ('finance','direksi')),
+  pemberi_id integer NOT NULL REFERENCES pengguna(id),
+  keputusan text NOT NULL CHECK (keputusan IN ('setuju','tolak')),
+  catatan text, waktu timestamptz NOT NULL DEFAULT now()
+);
+CREATE TRIGGER ro_persetujuan_perpanjangan BEFORE UPDATE OR DELETE ON persetujuan_perpanjangan FOR EACH ROW EXECUTE FUNCTION tolak_ubah();
+ALTER TABLE perpanjangan ADD COLUMN usulan_id integer REFERENCES usulan_perpanjangan(id);`,
+  },
+  {
+    id: 6,
+    // Fase 1: status 'ditolak' dan keputusan 'tolak' pada persetujuan.
+    sql: `
+ALTER TABLE kontrak DROP CONSTRAINT kontrak_status_check;
+ALTER TABLE kontrak ADD CONSTRAINT kontrak_status_check CHECK (status IN (${STATUS}, 'ditolak'));
+ALTER TABLE persetujuan DROP CONSTRAINT persetujuan_keputusan_check;
+ALTER TABLE persetujuan ADD CONSTRAINT persetujuan_keputusan_check CHECK (keputusan IN ('setuju','kembalikan','tolak'));`,
+  },
+  {
+    id: 7,
+    // Matriks kewenangan (DoA): aturan yang MENAMBAH syarat Finance/Direksi menurut jenis dokumen, risiko, dan rentang nilai.
+    sql: `
+CREATE TABLE kewenangan (
+  id integer GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+  nama text NOT NULL,
+  jenis_dokumen text CHECK (jenis_dokumen IS NULL OR jenis_dokumen IN (${JENIS})),
+  risiko text CHECK (risiko IS NULL OR risiko IN ('rendah','sedang','tinggi')),
+  nilai_min numeric(18,2) NOT NULL DEFAULT 0 CHECK (nilai_min >= 0),
+  nilai_maks numeric(18,2),
+  wajib_finance boolean NOT NULL DEFAULT false,
+  wajib_direksi boolean NOT NULL DEFAULT false,
+  aktif boolean NOT NULL DEFAULT true,
+  dibuat_oleh integer REFERENCES pengguna(id), dibuat_pada timestamptz NOT NULL DEFAULT now(),
+  CHECK (nilai_maks IS NULL OR nilai_maks > nilai_min)
+);`,
+  },
+  {
+    id: 8,
+    // Penugasan penyetuju per kontrak, delegasi bertanggal, pernyataan konflik kepentingan, dan keterikatan persetujuan pada versi naskah.
+    sql: `
+CREATE TABLE penugasan (
+  id integer GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+  kontrak_id integer NOT NULL REFERENCES kontrak(id),
+  tahap text NOT NULL CHECK (tahap IN ('legal','finance','direksi')),
+  pengguna_id integer NOT NULL REFERENCES pengguna(id),
+  ditugaskan_oleh integer NOT NULL REFERENCES pengguna(id), waktu timestamptz NOT NULL DEFAULT now(),
+  dicabut_pada timestamptz, dicabut_oleh integer REFERENCES pengguna(id)
+);
+CREATE UNIQUE INDEX ux_penugasan_aktif ON penugasan(kontrak_id, tahap, pengguna_id) WHERE dicabut_pada IS NULL;
+CREATE TABLE delegasi (
+  id integer GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+  dari_id integer NOT NULL REFERENCES pengguna(id), kepada_id integer NOT NULL REFERENCES pengguna(id),
+  mulai date NOT NULL, sampai date NOT NULL, alasan text NOT NULL,
+  dibuat_pada timestamptz NOT NULL DEFAULT now(), dicabut_pada timestamptz,
+  CHECK (sampai >= mulai), CHECK (dari_id <> kepada_id)
+);
+CREATE TABLE pernyataan_konflik (
+  id integer GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+  kontrak_id integer NOT NULL REFERENCES kontrak(id), pengguna_id integer NOT NULL REFERENCES pengguna(id),
+  catatan text NOT NULL, waktu timestamptz NOT NULL DEFAULT now(), UNIQUE (kontrak_id, pengguna_id)
+);
+CREATE TRIGGER ro_pernyataan_konflik BEFORE UPDATE OR DELETE ON pernyataan_konflik FOR EACH ROW EXECUTE FUNCTION tolak_ubah();
+ALTER TABLE persetujuan ADD COLUMN dokumen_id integer REFERENCES dokumen(id), ADD COLUMN dokumen_versi integer, ADD COLUMN tanpa_konflik boolean NOT NULL DEFAULT false;
+INSERT INTO pengaturan (kunci, nilai) VALUES ('wajib_pernyataan_konflik', '1') ON CONFLICT (kunci) DO NOTHING;`,
+  },
+  {
+    id: 9,
+    // Eskalasi SLA (tingkat 1-3 menurut hari kerja terlambat) dan kedaluwarsa persetujuan. Pencatatan eskalasi menjaga idempotensi job.
+    sql: `
+CREATE TABLE eskalasi_sla (
+  id integer GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+  kontrak_id integer NOT NULL REFERENCES kontrak(id), status text NOT NULL, masuk_pada timestamptz NOT NULL,
+  tingkat integer NOT NULL CHECK (tingkat BETWEEN 1 AND 3), waktu timestamptz NOT NULL DEFAULT now(),
+  UNIQUE (kontrak_id, status, masuk_pada, tingkat)
+);
+INSERT INTO pengaturan (kunci, nilai) VALUES ('eskalasi_hari_kerja_terlambat', '1,3,5'), ('persetujuan_kedaluwarsa_hari', '90') ON CONFLICT (kunci) DO NOTHING;`,
+  },
+  {
+    id: 10,
+    // Fase 2: multi-entitas dan nomor registrasi tunggal (penghitung per entitas per tahun, aman bersamaan), profil counterparty, due diligence (hanya tambah).
+    sql: `
+CREATE TABLE entitas (
+  id integer GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+  kode text NOT NULL UNIQUE CHECK (kode ~ '^[A-Z0-9]{2,10}$'), nama text NOT NULL, aktif boolean NOT NULL DEFAULT true
+);
+INSERT INTO entitas (kode, nama) VALUES ('TEN', 'PT Triputra Edukasi Nusantara');
+CREATE TABLE penghitung_registrasi (
+  entitas_id integer NOT NULL REFERENCES entitas(id), tahun integer NOT NULL, terakhir integer NOT NULL DEFAULT 0,
+  PRIMARY KEY (entitas_id, tahun)
+);
+ALTER TABLE kontrak ADD COLUMN entitas_id integer REFERENCES entitas(id), ADD COLUMN nomor_registrasi text;
+UPDATE kontrak SET entitas_id = (SELECT id FROM entitas WHERE kode = 'TEN');
+CREATE UNIQUE INDEX ux_kontrak_registrasi ON kontrak(nomor_registrasi) WHERE nomor_registrasi IS NOT NULL;
+ALTER TABLE counterparty
+  ADD COLUMN jenis text CHECK (jenis IS NULL OR jenis IN ('sekolah','institusi','vendor','klien','pemerintah')),
+  ADD COLUMN npwp text, ADD COLUMN alamat text, ADD COLUMN kontak_nama text, ADD COLUMN kontak_email text, ADD COLUMN kontak_telepon text;
+CREATE TABLE due_diligence (
+  id integer GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+  counterparty_id integer NOT NULL REFERENCES counterparty(id),
+  jenis text NOT NULL CHECK (jenis IN ('kyc','sanksi','pep','antisuap','konflik_kepentingan')),
+  hasil text NOT NULL CHECK (hasil IN ('lolos','perlu_tinjauan','gagal')),
+  tanggal date NOT NULL, berlaku_sampai date NOT NULL CHECK (berlaku_sampai > tanggal),
+  catatan text, bukti_lokasi text,
+  dicatat_oleh integer NOT NULL REFERENCES pengguna(id), waktu timestamptz NOT NULL DEFAULT now()
+);
+CREATE INDEX ix_dd_counterparty ON due_diligence(counterparty_id, jenis, id DESC);
+CREATE TRIGGER ro_due_diligence BEFORE UPDATE OR DELETE ON due_diligence FOR EACH ROW EXECUTE FUNCTION tolak_ubah();
+INSERT INTO pengaturan (kunci, nilai) VALUES ('wajib_due_diligence', '1'), ('due_diligence_jenis_wajib', 'kyc,sanksi') ON CONFLICT (kunci) DO NOTHING;`,
+  },
+  {
+    id: 11,
+    // Penandatanganan: siapa, atas dasar kewenangan apa, metode (basah / TTE tersertifikasi), e-meterai, distribusi, lokasi arsip asli. Tiap perubahan disimpan sebagai snapshot.
+    sql: `
+CREATE TABLE penandatanganan (
+  id integer GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+  kontrak_id integer NOT NULL UNIQUE REFERENCES kontrak(id),
+  metode text NOT NULL CHECK (metode IN ('basah','tte_tersertifikasi','tte_tidak_tersertifikasi')),
+  penandatangan_internal text NOT NULL, jabatan_internal text NOT NULL, dasar_kewenangan text NOT NULL,
+  penandatangan_mitra text NOT NULL, jabatan_mitra text,
+  penyedia_tte text, id_transaksi_tte text, serial_sertifikat text,
+  tanggal_ttd date NOT NULL,
+  emeterai text NOT NULL DEFAULT 'tidak_perlu' CHECK (emeterai IN ('tidak_perlu','perlu','sudah')), emeterai_nomor text,
+  lokasi_arsip_asli text, tanggal_distribusi date,
+  dicatat_oleh integer NOT NULL REFERENCES pengguna(id), diubah_pada timestamptz NOT NULL DEFAULT now(),
+  CHECK (metode <> 'tte_tersertifikasi' OR (penyedia_tte IS NOT NULL AND id_transaksi_tte IS NOT NULL)),
+  CHECK (emeterai <> 'sudah' OR emeterai_nomor IS NOT NULL)
+);
+CREATE TABLE penandatanganan_riwayat (
+  id integer GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+  kontrak_id integer NOT NULL REFERENCES kontrak(id), isi jsonb NOT NULL,
+  dicatat_oleh integer NOT NULL REFERENCES pengguna(id), waktu timestamptz NOT NULL DEFAULT now()
+);
+CREATE TRIGGER ro_penandatanganan_riwayat BEFORE UPDATE OR DELETE ON penandatanganan_riwayat FOR EACH ROW EXECUTE FUNCTION tolak_ubah();
+INSERT INTO pengaturan (kunci, nilai) VALUES ('wajib_data_penandatanganan', '1') ON CONFLICT (kunci) DO NOTHING;`,
+  },
+  {
+    id: 12,
+    // Unggah berkas: isi terenkripsi di tabel terpisah (AES-256-GCM, server/berkas.js); sidik SHA-256 atas isi asli disimpan di dokumen untuk uji keutuhan.
+    sql: `
+ALTER TABLE dokumen
+  ADD COLUMN sumber text NOT NULL DEFAULT 'tautan' CHECK (sumber IN ('tautan','unggah')),
+  ADD COLUMN sha256 text, ADD COLUMN ukuran integer, ADD COLUMN tipe text,
+  ADD COLUMN status_pindai text CHECK (status_pindai IS NULL OR status_pindai IN ('bersih','tidak_dipindai')),
+  ADD COLUMN catatan_versi text;
+CREATE TABLE dokumen_berkas (dokumen_id integer PRIMARY KEY REFERENCES dokumen(id), isi bytea NOT NULL);`,
+  },
+  {
+    id: 13,
+    // Register klausul standar + penilaian per kontrak; data pribadi (UU PDP): klasifikasi, RoPA, legal hold, hak subjek data, insiden.
+    sql: `
+CREATE TABLE klausul (
+  id serial PRIMARY KEY, kode text NOT NULL UNIQUE, judul text NOT NULL, teks_standar text NOT NULL,
+  wajib boolean NOT NULL DEFAULT false, bobot integer NOT NULL DEFAULT 5 CHECK (bobot BETWEEN 1 AND 10), aktif boolean NOT NULL DEFAULT true);
+CREATE TABLE kontrak_klausul (
+  kontrak_id integer NOT NULL REFERENCES kontrak(id), klausul_id integer NOT NULL REFERENCES klausul(id),
+  status text NOT NULL CHECK (status IN ('standar','deviasi','tidak_ada')), alasan text, dicatat_oleh integer REFERENCES pengguna(id), waktu timestamptz NOT NULL DEFAULT now(),
+  PRIMARY KEY (kontrak_id, klausul_id));
+ALTER TABLE kontrak
+  ADD COLUMN klasifikasi text NOT NULL DEFAULT 'internal' CHECK (klasifikasi IN ('publik','internal','rahasia','sangat_rahasia')),
+  ADD COLUMN mengandung_data_pribadi boolean NOT NULL DEFAULT false,
+  ADD COLUMN legal_hold boolean NOT NULL DEFAULT false,
+  ADD COLUMN legal_hold_alasan text;
+CREATE TABLE ropa (
+  id serial PRIMARY KEY, kegiatan text NOT NULL, tujuan text NOT NULL, dasar_pemrosesan text NOT NULL, kategori_data text NOT NULL,
+  kategori_subjek text NOT NULL, penerima text, retensi_tahun integer NOT NULL CHECK (retensi_tahun BETWEEN 1 AND 50), pemilik text NOT NULL, aktif boolean NOT NULL DEFAULT true, dibuat_pada timestamptz NOT NULL DEFAULT now());
+CREATE TABLE permintaan_subjek_data (
+  id serial PRIMARY KEY, jenis text NOT NULL CHECK (jenis IN ('akses','koreksi','hapus','tarik_persetujuan','keberatan','portabilitas')),
+  pemohon text NOT NULL, kontrak_id integer REFERENCES kontrak(id), diterima date NOT NULL, batas date NOT NULL,
+  status text NOT NULL DEFAULT 'baru' CHECK (status IN ('baru','diproses','selesai','ditolak')), catatan text, dicatat_oleh integer REFERENCES pengguna(id), selesai_pada timestamptz);
+CREATE TABLE insiden_data (
+  id serial PRIMARY KEY, ringkasan text NOT NULL, diketahui timestamptz NOT NULL, batas_pemberitahuan timestamptz NOT NULL,
+  dilaporkan_pada timestamptz, status text NOT NULL DEFAULT 'terbuka' CHECK (status IN ('terbuka','dilaporkan','ditutup')), dicatat_oleh integer REFERENCES pengguna(id));
+INSERT INTO pengaturan (kunci, nilai) VALUES ('hak_subjek_batas_hari','14') ON CONFLICT (kunci) DO NOTHING;
+INSERT INTO pengaturan (kunci, nilai) VALUES ('retensi_kontrak_tahun','10') ON CONFLICT (kunci) DO NOTHING;`,
+  },
 ];
 
 /** Jalankan migrasi yang belum ada. Aman dipanggil bersamaan dari banyak instance (kunci advisory). */
@@ -232,5 +429,3 @@ export async function migrasi(db) {
     }
   });
 }
-
-export const sekarangIso = () => new Date().toISOString();

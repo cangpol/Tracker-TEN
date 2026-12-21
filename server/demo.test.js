@@ -79,7 +79,7 @@ test('login demo satu klik: hanya saat DEMO_MODE=1, hanya akun demo, tercatat di
   }
   const legalDemo = await per('legal');
   const rl = (await legalDemo('GET', '/kontrak?status=review_legal')).data.data[0];
-  assert.deepEqual(rl.transisi_tersedia, ['draft', 'review_finance']); // nilai > 0: wajib lewat Finance, tidak bisa loncat
+  assert.deepEqual(rl.transisi_tersedia, ['draft', 'review_finance', 'ditolak', 'dibatalkan']); // nilai > 0: wajib lewat Finance, tidak bisa loncat
   // Daftar membawa menu status yang sah per baris: PIC hanya bisa mengajukan draft ke Legal atau membatalkan.
   const draftPic = daftar.data.find((x) => x.status === 'draft');
   if (draftPic) assert.deepEqual(draftPic.transisi_tersedia, ['review_legal', 'dibatalkan']);
@@ -122,7 +122,8 @@ test('alur persetujuan demo bisa dijalankan sampai selesai oleh akun yang tepat'
 test('pembatas login: 10 percobaan gagal per IP, lalu 429; login berhasil tidak dihitung', async () => {
   const k = u.klien();
   for (let i = 0; i < 3; i++) assert.equal((await k('POST', '/auth/login', { email: 'biasa@uji.test', sandi: SANDI })).status, 200);
-  const salah = () => k('POST', '/auth/login', { email: 'biasa@uji.test', sandi: 'salah' });
+  let n = 0; // email berbeda tiap percobaan: yang diuji di sini batas per IP, bukan per akun
+  const salah = () => k('POST', '/auth/login', { email: `acak${n++}@uji.test`, sandi: 'salah' });
   const awal = (await u.db.satu("SELECT count(*)::int AS n FROM audit_log WHERE aksi = 'login_gagal'")).n;
   for (let i = awal; i < 10; i++) assert.equal((await salah()).status, 401);
   assert.equal((await salah()).status, 429);

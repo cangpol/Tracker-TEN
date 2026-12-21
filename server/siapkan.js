@@ -22,6 +22,9 @@ export async function siapkan(db) {
     }
   }
 
+  if (process.env.DEMO_MODE === '1' && process.env.NODE_ENV === 'production') {
+    console.warn('PERINGATAN: DEMO_MODE=1 di produksi membuka login satu klik tanpa sandi untuk akun demo. Pastikan ini lingkungan demo terpisah tanpa data nyata.');
+  }
   if (process.env.DEMO_MODE === '1') {
     const baru = await db.tx(async (t) => {
       await t.jalankan('SELECT pg_advisory_xact_lock(727002)'); // cold start bersamaan tidak mengisi dua kali

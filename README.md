@@ -15,6 +15,8 @@ Stack: React (Vite) + Node.js (Express) + **PostgreSQL**. Siap di-deploy ke **Ve
 | `SESSION_SECRET` | ya | String acak panjang (`openssl rand -hex 32`) |
 | `ADMIN_EMAIL`, `ADMIN_PASSWORD` | ya, sekali | Membuat Admin Sistem pertama bila belum ada. Sandi **wajib diganti** saat login pertama |
 | `CRON_SECRET` | ya | String acak. Vercel mengirimnya sebagai Bearer token ke `/api/cron/*` |
+| `MFA_KEY` | ya di produksi | String acak panjang, **beda** dari `SESSION_SECRET`, mengenkripsi rahasia MFA di database. Jangan diganti tanpa mereset MFA semua pengguna |
+| `MFA_WAJIB`, `BATAS_LAJU` | tidak | `MFA_WAJIB=1/0` memaksa/mematikan MFA (bawaan: wajib di produksi). `BATAS_LAJU` = permintaan per IP per menit (600) |
 | `SMTP_URL`, `MAIL_FROM`, `APP_URL` | tidak | Tanpa ini, pengingat hanya masuk ke notifikasi dalam aplikasi |
 | `DEMO_MODE` | tidak | `1` = tampilkan akun demo satu klik dan isi data fiktif. **Jangan aktifkan di produksi** |
 
@@ -72,6 +74,15 @@ Logika di [server/logika.js](server/logika.js) (teruji di nilai batas).
 - Pengingat H-120/60/30/7 dari tanggal berakhir dan batas notice, penerima naik PIC → Legal → Direksi. Idempoten, catch-up hanya sekali, direset oleh perpanjangan. Email berupa ringkasan harian satu per penerima, tanpa nilai.
 - Kontrak auto-renew tidak otomatis berakhir; riwayat tanggal lama tetap tersimpan; tidak ada hapus permanen.
 
+## Keamanan
+
+Ringkasan di [SECURITY.md](SECURITY.md); spesifikasi di [BREAKDOWN.md](BREAKDOWN.md).
+- **MFA TOTP** wajib di produksi untuk Admin Sistem, Legal, Finance, Direksi (`MFA_WAJIB`, `MFA_KEY`). Login pertama di produksi mengarahkan ke pendaftaran MFA. Aksi persetujuan meminta kode ulang (10 menit).
+- Batas percobaan login per IP **dan per akun**, pemeriksaan `Origin` untuk permintaan pengubah data, batas laju per IP.
+- **Perpanjangan berjenjang:** wajib dokumen adendum baru; kontrak bernilai menunggu Finance, berisiko tinggi atau di atas ambang menunggu Direksi; tanpa nilai dan risiko rendah/sedang berlaku langsung setelah dicatat Legal.
+- **Tata kelola persetujuan:** matriks kewenangan (Direksi), penugasan dan delegasi penyetuju, pernyataan konflik kepentingan, persetujuan terikat versi naskah (naskah/pokok berubah = persetujuan batal), status Ditolak dan Ditarik, persetujuan kedaluwarsa 90 hari, eskalasi SLA 3 tingkat. Rincian di [BREAKDOWN.md](BREAKDOWN.md).
+- Cadangan: `scripts/cadangan.sh`; uji pulih: `scripts/uji-pulih.sh`. CI dan CodeQL di `.github/workflows`.
+
 ## Belum ada
 
-MFA/SSO, unggah file langsung (dokumen dikelola sebagai tautan Drive/SharePoint), impor CSV/XLSX data awal, jadwal pembayaran dan milestone, WhatsApp, ekspor Excel/PDF (baru CSV), syarat dokumen adendum saat perpanjangan, pencarian teks penuh di SQL (saat ini disaring di memori, cukup untuk ≤ 2.000 kontrak).
+SSO, unggah file langsung (dokumen dikelola sebagai tautan Drive/SharePoint), impor CSV/XLSX data awal, jadwal pembayaran dan milestone, WhatsApp, ekspor Excel/PDF (baru CSV), syarat dokumen adendum saat perpanjangan, pencarian teks penuh di SQL (saat ini disaring di memori, cukup untuk ≤ 2.000 kontrak).

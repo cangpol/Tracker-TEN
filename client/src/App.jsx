@@ -13,6 +13,7 @@ import Audit from './pages/Audit.jsx';
 import Akun from './pages/Akun.jsx';
 import Notifikasi from './pages/Notifikasi.jsx';
 import Pengaturan from './pages/Pengaturan.jsx';
+import { Kepatuhan } from './pages/Fase2.jsx';
 
 const TanpaAkses = () => (
   <div className="kartu kosong" role="alert">
@@ -33,7 +34,7 @@ export default function App() {
 
   const muatNotif = useCallback(() => { get('/notifikasi').then((d) => setBelumDibaca(d.belum_dibaca)).catch(() => {}); }, []);
   useEffect(() => {
-    if (!saya || saya.wajib_ganti) return undefined;
+    if (!saya || saya.wajib_ganti || saya.wajib_mfa) return undefined;
     muatNotif();
     const t = setInterval(muatNotif, 60_000);
     return () => clearInterval(t);
@@ -44,13 +45,14 @@ export default function App() {
 
   const keluar = async (tujuan = '#/') => { await kirim('POST', '/auth/logout').catch(() => {}); setSaya(null); setBelumDibaca(0); location.hash = tujuan; };
   const lihatKontrak = bisa(saya, 'lihat_kontrak');
-  const bisaPengaturan = bisa(saya, 'kelola_divisi') || bisa(saya, 'kelola_master_bisnis') || bisa(saya, 'kelola_hari_libur');
+  const bisaPengaturan = bisa(saya, 'kelola_divisi') || bisa(saya, 'kelola_master_bisnis') || bisa(saya, 'kelola_hari_libur') || bisa(saya, 'lihat_kewenangan');
 
   let halaman;
   if (saya.wajib_ganti) halaman = <Akun paksa onSelesai={setSaya} />;
-  else if (b0 === 'akun') halaman = <Akun onSelesai={setSaya} />;
+  else if (saya.wajib_mfa || b0 === 'akun') halaman = <Akun onSelesai={setSaya} />;
   else if (b0 === 'notifikasi') halaman = <Notifikasi onBaca={muatNotif} />;
   else if (b0 === 'pengaturan') halaman = bisaPengaturan ? <Pengaturan /> : <TanpaAkses />;
+  else if (b0 === 'kepatuhan') halaman = bisa(saya, 'lihat_pdp') ? <Kepatuhan /> : <TanpaAkses />;
   else if (b0 === 'pengguna') halaman = bisa(saya, 'kelola_pengguna') ? <Pengguna /> : <TanpaAkses />;
   else if (b0 === 'audit') halaman = bisa(saya, 'lihat_audit') ? <Audit /> : <TanpaAkses />;
   else if (b0 === 'kontrak') {
@@ -75,13 +77,14 @@ export default function App() {
         <aside className="sisi">
           <Logo />
           <div className="merek"><b>Partnership TEN</b><small>Monitoring MoU &amp; Kontrak</small></div>
-          {!saya.wajib_ganti && (
+          {!saya.wajib_ganti && !saya.wajib_mfa && (
             <nav className="nav" aria-label="Menu utama">
               <Menu href="#/" kunci="dashboard" ikon="rumah">Dashboard</Menu>
               {lihatKontrak && <Menu href="#/kontrak" kunci="kontrak" ikon="daftar">Daftar Kontrak</Menu>}
               <Menu href="#/notifikasi" kunci="notifikasi" ikon="lonceng" lencana={belumDibaca}>Notifikasi</Menu>
               {bisa(saya, 'kelola_pengguna') && <Menu href="#/pengguna" kunci="pengguna" ikon="pengguna">Pengguna</Menu>}
               {bisaPengaturan && <Menu href="#/pengaturan" kunci="pengaturan" ikon="roda">Pengaturan</Menu>}
+              {bisa(saya, 'lihat_pdp') && <Menu href="#/kepatuhan" kunci="kepatuhan" ikon="kunci">Kepatuhan</Menu>}
               {bisa(saya, 'lihat_audit') && <Menu href="#/audit" kunci="audit" ikon="log">Audit log</Menu>}
               {!saya.demo && <Menu href="#/akun" kunci="akun" ikon="kunci">Akun saya</Menu>}
             </nav>

@@ -4,16 +4,17 @@ import { boleh, dalamCakupan } from './akses.js';
 
 const ADA_DOK = (kat) => `EXISTS (SELECT 1 FROM dokumen x WHERE x.kontrak_id = k.id AND x.kategori = '${kat}' AND x.diarsipkan_pada IS NULL)`;
 
-export const SELECT_KONTRAK = `SELECT k.*, c.nama AS counterparty_nama, d.nama AS divisi_nama,
+export const SELECT_KONTRAK = `SELECT k.*, c.nama AS counterparty_nama, d.nama AS divisi_nama, en.kode AS entitas_kode,
   ${ADA_DOK('final_ttd')} AS punya_final, ${ADA_DOK('draft')} AS punya_draft,
   (SELECT x.id FROM dokumen x WHERE x.kontrak_id = k.id AND x.kategori = 'final_ttd' AND x.diarsipkan_pada IS NULL ORDER BY x.versi DESC LIMIT 1) AS dokumen_final_id
-  FROM kontrak k JOIN counterparty c ON c.id = k.counterparty_id JOIN divisi d ON d.id = k.divisi_id`;
+  FROM kontrak k JOIN counterparty c ON c.id = k.counterparty_id JOIN divisi d ON d.id = k.divisi_id LEFT JOIN entitas en ON en.id = k.entitas_id`;
 
 /** Ambang dari tabel pengaturan (tidak di-hardcode). */
 export async function ambang(db) {
   const baris = await db.q('SELECT kunci, nilai FROM pengaturan');
   const m = Object.fromEntries(baris.map((r) => [r.kunci, r.nilai]));
-  return { kuning: Number(m.batas_kuning_hari), oranye: Number(m.batas_oranye_hari), direksi: Number(m.ambang_direksi) || 0 };
+  const kewenangan = await db.q('SELECT jenis_dokumen, risiko, nilai_min, nilai_maks, wajib_finance, wajib_direksi FROM kewenangan WHERE aktif');
+  return { kuning: Number(m.batas_kuning_hari), oranye: Number(m.batas_oranye_hari), direksi: Number(m.ambang_direksi) || 0, kewenangan };
 }
 
 /** Tambahkan bidang SLA turunan ke daftar kontrak: satu kueri riwayat untuk semuanya, bukan satu per kontrak. */

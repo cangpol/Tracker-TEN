@@ -14,9 +14,15 @@ import { pasangKontrak, JENIS, RISIKO, JENIS_KONTRAK, KATEGORI } from './kontrak
 import { pasangPengguna } from './pengguna.js';
 import { pasangNotifikasi } from './notifikasi.js';
 import { pasangMaster } from './master.js';
-import { jalankanJobBerakhir, jalankanReminder } from './jobs.js';
+import { pasangKewenangan } from './kewenangan.js';
+import { pasangEntitas } from './entitas.js';
+import { jalankanJobBerakhir, jalankanReminder, jalankanEskalasiSla, jalankanKedaluwarsa } from './jobs.js';
+import { batasLaju, cekAsal } from './batas.js';
+import { rahasiaBaru, cocokKode, uriOtp, sandikan, bukaSandi, perluMfa, sidikEmail } from './mfa.js';
 
 const BATAS_LOGIN_GAGAL = 10; // per IP per 15 menit, dihitung dari audit_log agar berlaku lintas instance
+const BATAS_GAGAL_AKUN = 5; // per akun per 15 menit (login dan MFA), dari audit_log; akun terkunci sementara walau sandi benar
+const MFA_TUNDA_MS = 5 * 60 * 1000;
 
 const regenerasi = (req) => new Promise((ok, gagal) => req.session.regenerate((e) => (e ? gagal(e) : ok())));
 
@@ -29,7 +35,9 @@ export function buatApp(db, { kirimEmail = null } = {}) {
   app.disable('x-powered-by');
   if (process.env.VERCEL || process.env.TRUST_PROXY) app.set('trust proxy', 1); // di belakang proxy: IP dan cookie secure benar
   app.use(helmet());
-  app.use(express.json({ limit: '100kb' }));
+  // Pengurai kecil untuk semua rute; unggah berkas memakai pengurai besar sendiri setelah login (server/berkas.js).
+  app.use((req, res, next) => (/\/kontrak\/\d+\/berkas$/.test(req.path) ? next() : express.json({ limit: '100kb' })(req, res, next)));
+  app.use('/api', cekAsal);
 
   // Cron (Vercel Cron atau penjadwal lain): dijaga rahasia, sebelum sesi agar tanpa overhead.
   app.get('/api/cron/:job', async (req, res, next) => {
@@ -42,7 +50,11 @@ export function buatApp(db, { kirimEmail = null } = {}) {
       if (!['berakhir', 'reminder', 'semua'].includes(job)) return res.status(404).json({ kode: 'tidak_ditemukan', pesan: 'Job tidak dikenal.' });
       const hasil = {};
       if (job !== 'reminder') hasil.berakhir = await jalankanJobBerakhir(db);
-      if (job !== 'berakhir') hasil.reminder = await jalankanReminder(db, { kirimEmail });
+      if (job !== 'berakhir') {
+        hasil.reminder = await jalankanReminder(db, { kirimEmail });
+        hasil.persetujuan_kedaluwarsa = await jalankanKedaluwarsa(db);
+        hasil.eskalasi_sla = await jalankanEskalasiSla(db);
+      }
       res.json(hasil);
     } catch (e) { next(e); }
   });
@@ -61,12 +73,19 @@ export function buatApp(db, { kirimEmail = null } = {}) {
     q.jalankan('INSERT INTO audit_log (pelaku_id, ip, aksi, objek_tabel, objek_id, ringkasan) VALUES ($1,$2,$3,$4,$5,$6)',
       [req.pengguna?.id ?? req.session?.penggunaId ?? null, req.ip, aksi, tabel, id, ringkasan]);
 
+  const gagalAkun = async (sidik) => (await db.satu(
+    "SELECT count(*)::int AS n FROM audit_log WHERE aksi IN ('login_gagal','mfa_gagal') AND ringkasan = $1 AND waktu > now() - interval '15 minutes'", [sidik])).n;
+
   const profil = (p) => ({
     id: p.id, nama: p.nama, email: demoAktif() && p.demo ? undefined : p.email, peran: p.peran, peran_label: p.peran === 'pic' && p.divisi_nama ? `PIC · ${p.divisi_nama}` : LABEL_PERAN[p.peran],
     divisi_id: p.divisi_id, divisi_nama: p.divisi_nama ?? null, wajib_ganti: !!p.wajib_ganti, demo: !!p.demo, izin: izinPeran(p.peran),
+    mfa_aktif: !!p.mfa_aktif, wajib_mfa: perluMfa(p) && !p.mfa_aktif,
   });
 
   const api = express.Router();
+  api.use(batasLaju({ maks: Number(process.env.BATAS_LAJU) || 600 }));
+  api.use('/dokumen/:id/buka', batasLaju({ maks: 60 }));
+  api.use('/laporan/ekspor', batasLaju({ maks: 20 }));
 
   // ---------- Publik: demo dan login ----------
   api.get('/demo/akun', async (_req, res, next) => {
@@ -101,17 +120,47 @@ export function buatApp(db, { kirimEmail = null } = {}) {
       if (gagal >= BATAS_LOGIN_GAGAL) return res.status(429).json({ kode: 'terlalu_banyak', pesan: 'Terlalu banyak percobaan. Coba lagi nanti.' });
       const email = String(req.body?.email ?? '').trim().toLowerCase();
       const sandi = String(req.body?.sandi ?? '');
+      const sidik = sidikEmail(email);
+      if (await gagalAkun(sidik) >= BATAS_GAGAL_AKUN) return res.status(429).json({ kode: 'terlalu_banyak', pesan: 'Terlalu banyak percobaan untuk akun ini. Coba lagi dalam 15 menit.' });
       const p = await db.satu('SELECT p.*, d.nama AS divisi_nama FROM pengguna p LEFT JOIN divisi d ON d.id = p.divisi_id WHERE p.email = $1 AND p.aktif', [email]);
       // Hash palsu agar waktu respons sama bila email tidak ada (cegah enumerasi akun).
       const ok = cocokSandi(sandi, p ? p.sandi_hash : HASH_PALSU) && p;
       if (!ok) {
-        await catat(req, 'login_gagal', 'pengguna');
+        await catat(req, 'login_gagal', 'pengguna', null, sidik);
         return res.status(401).json({ kode: 'login_gagal', pesan: 'Email atau kata sandi salah.' });
       }
       await regenerasi(req);
+      if (p.mfa_aktif) {
+        // Sandi benar, tetapi sesi belum dianggap masuk sampai kode MFA benar.
+        req.session.mfaTertunda = { id: p.id, sampai: Date.now() + MFA_TUNDA_MS, sidik };
+        return res.json({ perlu_mfa: true });
+      }
       req.session.penggunaId = p.id;
       await db.jalankan('UPDATE pengguna SET terakhir_login = now() WHERE id = $1', [p.id]);
       await catat(req, 'login', 'pengguna', p.id);
+      res.json(profil(p));
+    } catch (e) { next(e); }
+  });
+
+  // Langkah kedua login untuk akun ber-MFA.
+  api.post('/auth/mfa/masuk', async (req, res, next) => {
+    try {
+      const t = req.session.mfaTertunda;
+      if (!t || t.sampai < Date.now()) return res.status(401).json({ kode: 'belum_login', pesan: 'Sesi verifikasi habis. Masuk ulang.' });
+      if (await gagalAkun(t.sidik) >= BATAS_GAGAL_AKUN) return res.status(429).json({ kode: 'terlalu_banyak', pesan: 'Terlalu banyak percobaan untuk akun ini. Coba lagi dalam 15 menit.' });
+      const p = await db.satu('SELECT p.*, d.nama AS divisi_nama FROM pengguna p LEFT JOIN divisi d ON d.id = p.divisi_id WHERE p.id = $1 AND p.aktif AND p.mfa_aktif', [t.id]);
+      const langkah = p && cocokKode(bukaSandi(p.mfa_rahasia), req.body?.kode, p.mfa_langkah);
+      if (!langkah) {
+        await catat(req, 'mfa_gagal', 'pengguna', t.id, t.sidik);
+        return res.status(401).json({ kode: 'mfa_salah', pesan: 'Kode tidak sesuai.' });
+      }
+      if (!(await db.jalankan('UPDATE pengguna SET mfa_langkah = $1, terakhir_login = now() WHERE id = $2 AND mfa_langkah < $1', [langkah, p.id])).rowCount) {
+        return res.status(401).json({ kode: 'mfa_salah', pesan: 'Kode sudah dipakai. Tunggu kode berikutnya.' });
+      }
+      await regenerasi(req);
+      req.session.penggunaId = p.id;
+      req.session.mfaSegar = Date.now();
+      await catat(req, 'login', 'pengguna', p.id, 'mfa');
       res.json(profil(p));
     } catch (e) { next(e); }
   });
@@ -135,6 +184,9 @@ export function buatApp(db, { kirimEmail = null } = {}) {
       req.pengguna = p;
       if (p.wajib_ganti && !['/auth/saya', '/auth/ganti-sandi', '/auth/logout'].includes(req.path)) {
         return res.status(403).json({ kode: 'wajib_ganti_sandi', pesan: 'Ganti kata sandi Anda terlebih dahulu.' });
+      }
+      if (perluMfa(p) && !p.mfa_aktif && !['/auth/saya', '/auth/ganti-sandi', '/auth/logout', '/auth/mfa/siapkan', '/auth/mfa/aktifkan'].includes(req.path)) {
+        return res.status(403).json({ kode: 'wajib_mfa', pesan: 'Aktifkan verifikasi dua langkah (MFA) terlebih dahulu.' });
       }
       next();
     } catch (e) { next(e); }
@@ -161,11 +213,54 @@ export function buatApp(db, { kirimEmail = null } = {}) {
     } catch (e) { next(e); }
   });
 
+  // ---------- MFA ----------
+  api.post('/auth/mfa/siapkan', async (req, res, next) => {
+    try {
+      const p = req.pengguna;
+      if (p.demo) tolak('Akun demo tidak memakai MFA.', 403, 'dilarang');
+      if (p.mfa_aktif) tolak('MFA sudah aktif. Minta Admin Sistem mereset bila perangkat hilang.', 409, 'duplikat');
+      const rahasia = rahasiaBaru();
+      await db.jalankan('UPDATE pengguna SET mfa_rahasia = $1 WHERE id = $2', [sandikan(rahasia), p.id]);
+      await catat(req, 'mfa_disiapkan', 'pengguna', p.id);
+      res.json({ rahasia, uri: uriOtp(rahasia, p.email) });
+    } catch (e) { next(e); }
+  });
+
+  api.post('/auth/mfa/aktifkan', async (req, res, next) => {
+    try {
+      const p = req.pengguna;
+      if (p.mfa_aktif || !p.mfa_rahasia) tolak('Mulai dari langkah siapkan MFA.', 409, 'konflik');
+      if (await gagalAkun(sidikEmail(p.email)) >= BATAS_GAGAL_AKUN) tolak('Terlalu banyak percobaan. Coba lagi dalam 15 menit.', 429, 'terlalu_banyak');
+      const langkah = cocokKode(bukaSandi(p.mfa_rahasia), req.body?.kode, 0);
+      if (!langkah) { await catat(req, 'mfa_gagal', 'pengguna', p.id, sidikEmail(p.email)); tolak('Kode tidak sesuai.', 401, 'mfa_salah'); }
+      await db.jalankan('UPDATE pengguna SET mfa_aktif = true, mfa_langkah = $1 WHERE id = $2', [langkah, p.id]);
+      req.session.mfaSegar = Date.now();
+      await catat(req, 'mfa_diaktifkan', 'pengguna', p.id);
+      res.json(profil({ ...p, mfa_aktif: true }));
+    } catch (e) { next(e); }
+  });
+
+  // Verifikasi ulang (step-up) sebelum aksi persetujuan.
+  api.post('/auth/mfa/verifikasi', async (req, res, next) => {
+    try {
+      const p = req.pengguna;
+      if (!p.mfa_aktif) tolak('MFA belum aktif.', 409, 'konflik');
+      if (await gagalAkun(sidikEmail(p.email)) >= BATAS_GAGAL_AKUN) tolak('Terlalu banyak percobaan. Coba lagi dalam 15 menit.', 429, 'terlalu_banyak');
+      const langkah = cocokKode(bukaSandi(p.mfa_rahasia), req.body?.kode, p.mfa_langkah);
+      if (!langkah) { await catat(req, 'mfa_gagal', 'pengguna', p.id, sidikEmail(p.email)); tolak('Kode tidak sesuai.', 401, 'mfa_salah'); }
+      if (!(await db.jalankan('UPDATE pengguna SET mfa_langkah = $1 WHERE id = $2 AND mfa_langkah < $1', [langkah, p.id])).rowCount) tolak('Kode sudah dipakai. Tunggu kode berikutnya.', 401, 'mfa_salah');
+      req.session.mfaSegar = Date.now();
+      await catat(req, 'mfa_diverifikasi', 'pengguna', p.id);
+      res.json({ ok: true });
+    } catch (e) { next(e); }
+  });
+
   api.get('/master', async (req, res, next) => {
     try {
       const lihat = boleh(req.pengguna.peran, 'lihat_kontrak');
       res.json({
         divisi: await db.q('SELECT id, kode, nama FROM divisi WHERE aktif ORDER BY nama'),
+        entitas: await db.q('SELECT id, kode, nama FROM entitas WHERE aktif ORDER BY id'),
         // PIC hanya mengetahui pihak lawan dari kontrak unitnya sendiri (kontrak unit lain tidak boleh bocor lewat daftar saran).
         counterparty: !lihat ? [] : (await (terbatasDivisi(req.pengguna.peran)
           ? db.q('SELECT DISTINCT c.nama FROM counterparty c JOIN kontrak k ON k.counterparty_id = c.id WHERE k.divisi_id = $1 ORDER BY c.nama', [req.pengguna.divisi_id ?? 0])
@@ -180,6 +275,8 @@ export function buatApp(db, { kirimEmail = null } = {}) {
   pasangPengguna(api, ctx);
   pasangNotifikasi(api, { db, tolak, jalankan: (fn) => (req, res, next) => Promise.resolve().then(() => fn(req, res)).catch(next) });
   pasangMaster(api, ctx);
+  pasangKewenangan(api, ctx);
+  pasangEntitas(api, ctx);
   pasangKontrak(api, ctx);
 
   app.use('/api/v1', api);

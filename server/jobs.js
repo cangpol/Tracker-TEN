@@ -1,7 +1,8 @@
 // Job terjadwal: status berakhir otomatis dan mesin reminder (BREAKDOWN bagian 7). Keduanya idempoten.
 import { hitung, hariIni, harusBerakhir, tanggalPicu, selisihHari } from './logika.js';
-import { SELECT_KONTRAK, ambang } from './data.js';
-import { buatNotifikasi } from './notifikasi.js';
+import { SELECT_KONTRAK, ambang, lampirkanSla } from './data.js';
+import { buatNotifikasi, penerimaPeran } from './notifikasi.js';
+import { TAHAP, STATUS_SUDAH_DISETUJUI, penerimaTahap } from './persetujuan.js';
 
 const AKTIF = "k.diarsipkan_pada IS NULL AND k.status IN ('aktif','negosiasi_perpanjangan')";
 const MAKS_PERCOBAAN = 3;
@@ -127,4 +128,59 @@ async function kirimDigest(db, kirimEmail, digest, urlApp, hari, amb) {
     }
   }
   return { email_terkirim: terkirim, email_gagal: gagal };
+}
+
+const LABEL_TAHAP = { review_legal: 'Review Legal', review_finance: 'Review Finance', persetujuan_direksi: 'Persetujuan Direksi' };
+
+/**
+ * Eskalasi SLA tahap persetujuan (ATURAN_ALUR_SOP P3). Tingkat naik menurut hari kerja terlambat (pengaturan eskalasi_hari_kerja_terlambat, bawaan 1,3,5):
+ * 1 = pemegang tahap, 2 = + Legal, 3 = + Direksi. Satu notifikasi per tingkat per masuk tahap (idempoten). Pesan tanpa nilai kontrak.
+ */
+export async function jalankanEskalasiSla(db) {
+  const batas = ((await db.satu("SELECT nilai FROM pengaturan WHERE kunci = 'eskalasi_hari_kerja_terlambat'"))?.nilai ?? '').split(',').map(Number).filter((n) => n > 0).slice(0, 3);
+  if (!batas.length) return 0;
+  const kontrak = await db.q(`${SELECT_KONTRAK} WHERE k.diarsipkan_pada IS NULL AND k.status IN ('review_legal','review_finance','persetujuan_direksi')`);
+  let n = 0;
+  for (const k of await lampirkanSla(db, kontrak)) {
+    if (k.status_sla !== 'terlambat' || k.sisa_hari_kerja == null) continue;
+    const terlambat = -k.sisa_hari_kerja;
+    for (const [i, minimal] of batas.entries()) {
+      if (terlambat < minimal) continue;
+      await db.tx(async (t) => {
+        const r = await t.jalankan('INSERT INTO eskalasi_sla (kontrak_id, status, masuk_pada, tingkat) VALUES ($1,$2,$3,$4) ON CONFLICT DO NOTHING', [k.id, k.status, k.masuk_kelompok_pada, i + 1]);
+        if (!r.rowCount) return;
+        const penerima = new Set(await penerimaTahap(t, k, TAHAP[k.status]));
+        if (i >= 1) for (const x of await penerimaPeran(t, 'legal', k.divisi_id)) penerima.add(x.id);
+        if (i >= 2) for (const x of await penerimaPeran(t, 'direksi', k.divisi_id)) penerima.add(x.id);
+        await buatNotifikasi(t, [...penerima], { kontrakId: k.id, jenis: 'eskalasi_sla', pesan: `Eskalasi tingkat ${i + 1}: kontrak ${k.judul} melewati target SLA ${terlambat} hari kerja di tahap ${LABEL_TAHAP[k.status]}.` });
+        await t.jalankan("INSERT INTO audit_log (aksi, objek_tabel, objek_id, ringkasan) VALUES ('eskalasi_sla','kontrak',$1,$2)", [k.id, `${k.status}:tingkat${i + 1}`]);
+        n++;
+      });
+    }
+  }
+  return n;
+}
+
+/**
+ * Persetujuan kedaluwarsa: kontrak yang tertahan lebih dari N hari (persetujuan_kedaluwarsa_hari, 0 = mati) sejak persetujuan terakhir
+ * kembali ke Review Legal agar naskah ditinjau ulang. Persetujuan lama tetap tersimpan. Pelaku = sistem.
+ */
+export async function jalankanKedaluwarsa(db) {
+  const hari = Number((await db.satu("SELECT nilai FROM pengaturan WHERE kunci = 'persetujuan_kedaluwarsa_hari'"))?.nilai) || 0;
+  if (hari <= 0) return 0;
+  const daftar = await db.q(`${SELECT_KONTRAK} WHERE k.diarsipkan_pada IS NULL AND k.status = ANY($1)
+    AND (SELECT max(s.waktu) FROM persetujuan s WHERE s.kontrak_id = k.id AND s.keputusan = 'setuju') < now() - make_interval(days => $2)`, [STATUS_SUDAH_DISETUJUI, hari]);
+  let n = 0;
+  for (const k of daftar) {
+    await db.tx(async (t) => {
+      const r = await t.jalankan("UPDATE kontrak SET status = 'review_legal', diubah_pada = now() WHERE id = $1 AND status = $2", [k.id, k.status]);
+      if (!r.rowCount) return;
+      await t.jalankan("INSERT INTO riwayat_status (kontrak_id, status_lama, status_baru, pelaku_id, catatan) VALUES ($1,$2,'review_legal',NULL,$3)", [k.id, k.status, `Persetujuan kedaluwarsa (lebih dari ${hari} hari, otomatis)`]);
+      await t.jalankan("INSERT INTO audit_log (aksi, objek_tabel, objek_id, ringkasan) VALUES ('persetujuan_kedaluwarsa','kontrak',$1,$2)", [k.id, `${k.status}->review_legal`]);
+      const orang = [...(await penerimaPeran(t, 'legal', k.divisi_id)), ...(await penerimaPeran(t, 'pic', k.divisi_id))].map((x) => x.id);
+      await buatNotifikasi(t, orang, { kontrakId: k.id, jenis: 'alur_kerja', pesan: `Persetujuan kontrak ${k.judul} kedaluwarsa. Kontrak kembali ke Review Legal.` });
+      n++;
+    });
+  }
+  return n;
 }

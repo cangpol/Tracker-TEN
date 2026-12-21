@@ -4,6 +4,15 @@ import { cekTransisi, transisiTersedia, hariIni, selisihHari, rentang } from './
 import { SELECT_KONTRAK, ambang, domainDiizinkan, saring, perkaya, semuaAktif, filterKontrak, URUTAN, lampirkanSla } from './data.js';
 import { tolak, tanggalSah, galatDb } from './umum.js';
 import { penerimaPeran, buatNotifikasi } from './notifikasi.js';
+import { stepUp } from './mfa.js';
+import { pasangPerpanjangan, lengkapiUsulan } from './perpanjangan.js';
+import { pasangKepatuhan, klausulKontrak, deviasiSkor } from './kepatuhan.js';
+import { hitungSkor } from './risiko.js';
+import { simpanDokumen } from './dokumen.js';
+import { pasangBerkas } from './berkas.js';
+import { pasangPenandatanganan, cekPenandatanganan } from './penandatanganan.js';
+import { resolusiEntitas, beriNomorRegistrasi, statusDueDiligence, cekDueDiligence } from './entitas.js';
+import { pasangPenugasan, bolehBertindak, penerimaTahap, batalkanPersetujuan, STATUS_SUDAH_DISETUJUI } from './persetujuan.js';
 
 const JENIS = ['MoU', 'PKS', 'NDA', 'SPK', 'kontrak_vendor'];
 const RISIKO = ['rendah', 'sedang', 'tinggi'];
@@ -13,13 +22,16 @@ const TEKS = { nomor_kontrak: 100, judul: 255, ruang_lingkup: 5000, pic_nama: 15
 const TANGGAL = ['tanggal_ttd', 'tanggal_mulai', 'tanggal_berakhir'];
 const NILAI = ['nilai_kontrak', 'mata_uang', 'skema_pembayaran'];
 const KOLOM_TULIS = ['nomor_kontrak', 'judul', 'jenis_dokumen', 'ruang_lingkup', 'counterparty_id', 'divisi_id', 'pic_nama', ...TANGGAL,
-  'perpanjangan_otomatis', 'masa_pemberitahuan_hari', 'tingkat_risiko', 'nilai_kontrak', 'mata_uang', 'jenis_kontrak', 'skema_pembayaran', 'catatan'];
+  'perpanjangan_otomatis', 'masa_pemberitahuan_hari', 'tingkat_risiko', 'nilai_kontrak', 'mata_uang', 'jenis_kontrak', 'skema_pembayaran', 'catatan', 'entitas_id'];
 const PANTAU = ['aktif', 'negosiasi_perpanjangan'];
+const POKOK = ['nilai_kontrak', 'mata_uang', 'skema_pembayaran', 'ruang_lingkup', 'jenis_dokumen', 'counterparty_id', 'tingkat_risiko', 'jenis_kontrak'];
+const POKOK_TANGGAL = ['tanggal_mulai', 'tanggal_berakhir'];
+const norm = (c, v) => (v == null || v === '' ? '' : c === 'nilai_kontrak' ? String(Number(v)) : String(v));
 
 const LABEL = {
   draft: 'Draft', review_legal: 'Review Legal', review_finance: 'Review Finance', persetujuan_direksi: 'Persetujuan Direksi',
   menunggu_ttd: 'Menunggu TTD', aktif: 'Aktif', negosiasi_perpanjangan: 'Negosiasi Perpanjangan', berakhir: 'Berakhir',
-  diputus: 'Diputus', dibatalkan: 'Dibatalkan', arsip: 'Arsip',
+  diputus: 'Diputus', dibatalkan: 'Dibatalkan', ditolak: 'Ditolak', arsip: 'Arsip',
 };
 const TAHAP = { review_legal: 'legal', review_finance: 'finance', persetujuan_direksi: 'direksi' };
 const STATUS_PERAN = { legal: 'review_legal', finance: 'review_finance', direksi: 'persetujuan_direksi' };
@@ -30,6 +42,8 @@ const EFEK = {
   'review_finance>review_legal': ['legal'], 'review_finance>persetujuan_direksi': ['direksi'], 'review_finance>menunggu_ttd': ['legal', 'pic'],
   'persetujuan_direksi>menunggu_ttd': ['legal', 'pic'], 'persetujuan_direksi>review_legal': ['legal'],
   'aktif>negosiasi_perpanjangan': ['legal'], 'aktif>diputus': ['legal', 'pic'],
+  'review_legal>ditolak': ['pic', 'legal'], 'review_finance>ditolak': ['pic', 'legal'], 'persetujuan_direksi>ditolak': ['pic', 'legal'],
+  'review_legal>dibatalkan': ['legal'], 'review_finance>dibatalkan': ['legal', 'finance'], 'persetujuan_direksi>dibatalkan': ['legal', 'direksi'], 'menunggu_ttd>dibatalkan': ['legal'],
 };
 
 /** Saring dan validasi input kontrak. Hanya kolom yang diizinkan yang lolos. */
@@ -155,6 +169,12 @@ export function pasangKontrak(api, { db, catat, izin }) {
     if (!k || k.diarsipkan_pada || !dalamCakupan(user, k)) tolak('Kontrak tidak ditemukan.', 404, 'tidak_ditemukan');
     return k;
   };
+  // Klausul dan skor risiko hanya untuk peran yang melihat nilai (skor memuat tingkat nilai kontrak).
+  const ringkasanKepatuhan = async (u, k) => {
+    if (!(boleh(u.peran, 'kelola_klausul') || ['finance', 'direksi'].includes(u.peran))) return { klausul: null, skor_risiko: null };
+    const klausul = await klausulKontrak(db, k.id);
+    return { klausul, skor_risiko: hitungSkor(k, { deviasi: deviasiSkor(klausul), dd: await statusDueDiligence(db, k.counterparty_id) }) };
+  };
   const tampil = async (id, u) => saring(u, perkaya(await ambilKontrak(id, u), hariIni(), await ambang(db)));
 
   // ---------- Daftar, tambah, detail, ubah ----------
@@ -180,6 +200,7 @@ export function pasangKontrak(api, { db, catat, izin }) {
       const d = bersihkan(terbatasDivisi(u.peran) ? { ...req.body, divisi_id: u.divisi_id } : (req.body ?? {}), true, u);
       const id = await db.tx(async (t) => {
         d.counterparty_id = await cariCounterparty(t, d.counterparty_nama);
+        d.entitas_id = (await resolusiEntitas(t, req.body?.entitas_id)).id;
         const kolom = KOLOM_TULIS.filter((c) => d[c] !== undefined);
         const r = await t.satu(
           `INSERT INTO kontrak (${kolom.join(',')}, dibuat_oleh) VALUES (${kolom.map((_, i) => `$${i + 1}`).join(',')}, $${kolom.length + 1}) RETURNING id`,
@@ -197,12 +218,12 @@ export function pasangKontrak(api, { db, catat, izin }) {
       const u = req.pengguna;
       const amb = await ambang(db);
       const [k] = await lampirkanSla(db, [perkaya(await ambilKontrak(req.params.id, u), hariIni(), amb)]);
-      const dok = (await db.q(`SELECT d.id, d.kategori, d.nama, d.versi, d.diunggah_pada, p.nama AS diunggah_nama FROM dokumen d
+      const dok = (await db.q(`SELECT d.id, d.kategori, d.nama, d.versi, d.diunggah_pada, d.sumber, d.sha256, d.ukuran, d.tipe, d.status_pindai, d.catatan_versi, p.nama AS diunggah_nama FROM dokumen d
         LEFT JOIN pengguna p ON p.id = d.diunggah_oleh WHERE d.kontrak_id = $1 AND d.diarsipkan_pada IS NULL ORDER BY d.kategori, d.versi DESC`, [k.id]))
         .filter((d) => bolehLihatDok(u, k, d.kategori));
       res.json({
         ...saring(u, k),
-        transisi_tersedia: transisiTersedia(k, amb).filter((ke) => !tolakPelaku(u, k, ke)),
+        transisi_tersedia: (await bolehBertindak(db, u, k)) ? transisiTersedia(k, amb).filter((ke) => !tolakPelaku(u, k, ke)) : [],
         bisa_ubah: bolehUbah(u, k),
         bisa_ubah_nilai: boleh(u.peran, 'ubah_nilai'),
         bisa_perpanjang: boleh(u.peran, 'catat_perpanjangan') && PANTAU.includes(k.status),
@@ -211,9 +232,23 @@ export function pasangKontrak(api, { db, catat, izin }) {
         dokumen: dok,
         riwayat_status: await db.q(`SELECT r.id, r.status_lama, r.status_baru, r.waktu, r.catatan, p.nama AS pelaku_nama FROM riwayat_status r
           LEFT JOIN pengguna p ON p.id = r.pelaku_id WHERE kontrak_id = $1 ORDER BY r.id DESC`, [k.id]),
-        persetujuan: await db.q(`SELECT s.id, s.tahap, s.keputusan, s.waktu, s.catatan, p.nama AS pemberi_nama FROM persetujuan s
+        persetujuan: await db.q(`SELECT s.id, s.tahap, s.keputusan, s.waktu, s.catatan, s.dokumen_versi, s.tanpa_konflik, p.nama AS pemberi_nama FROM persetujuan s
           JOIN pengguna p ON p.id = s.pemberi_id WHERE kontrak_id = $1 ORDER BY s.id DESC`, [k.id]),
         perpanjangan: await db.q('SELECT * FROM perpanjangan WHERE kontrak_id = $1 ORDER BY id DESC', [k.id]),
+        penandatanganan: boleh(u.peran, 'buka_dokumen') ? (await db.satu('SELECT * FROM penandatanganan WHERE kontrak_id = $1', [k.id])) : null,
+        counterparty_dd: boleh(u.peran, 'kelola_counterparty') || ['finance', 'direksi'].includes(u.peran) ? await statusDueDiligence(db, k.counterparty_id) : null,
+        ...(await ringkasanKepatuhan(u, k)),
+        penugasan: await db.q(`SELECT g.id, g.tahap, g.pengguna_id, p.nama AS pengguna_nama, g.waktu FROM penugasan g JOIN pengguna p ON p.id = g.pengguna_id
+          WHERE g.kontrak_id = $1 AND g.dicabut_pada IS NULL ORDER BY g.id`, [k.id]),
+        calon_penyetuju: boleh(u.peran, 'tugaskan_penyetuju') ? await db.q("SELECT id, nama, peran FROM pengguna WHERE aktif AND peran IN ('legal','finance','direksi') AND id <> $1 ORDER BY peran, nama", [k.dibuat_oleh ?? 0]) : [],
+        konflik_saya: !!(await db.satu('SELECT 1 FROM pernyataan_konflik WHERE kontrak_id = $1 AND pengguna_id = $2', [k.id, u.id])),
+        wajib_pernyataan_konflik: (await db.satu("SELECT nilai FROM pengaturan WHERE kunci = 'wajib_pernyataan_konflik'"))?.nilai === '1',
+        usulan_perpanjangan: await (async () => {
+          const usul = await db.q(`SELECT x.*, p.nama AS pengaju_nama FROM usulan_perpanjangan x JOIN pengguna p ON p.id = x.diajukan_oleh WHERE x.kontrak_id = $1 ORDER BY x.id DESC LIMIT 10`, [k.id]);
+          const setuju = usul.length ? await db.q(`SELECT s.usulan_id, s.tahap, s.keputusan, s.catatan, s.waktu, s.pemberi_id, p.nama AS pemberi_nama FROM persetujuan_perpanjangan s
+            JOIN pengguna p ON p.id = s.pemberi_id WHERE s.usulan_id = ANY($1) ORDER BY s.id`, [usul.map((x) => x.id)]) : [];
+          return usul.map((x) => lengkapiUsulan(null, u, x, setuju));
+        })(),
       });
     } catch (e) { next(e); }
   });
@@ -229,6 +264,10 @@ export function pasangKontrak(api, { db, catat, izin }) {
       await db.tx(async (t) => {
         if (d.counterparty_nama) d.counterparty_id = await cariCounterparty(t, d.counterparty_nama);
         delete d.counterparty_nama;
+        if (req.body?.entitas_id !== undefined && Number(req.body.entitas_id) !== lama.entitas_id) {
+          if (lama.nomor_registrasi) tolak('Entitas tidak dapat diubah setelah nomor registrasi terbit.', 409, 'konflik');
+          d.entitas_id = (await resolusiEntitas(t, req.body.entitas_id)).id;
+        }
         const kolom = KOLOM_TULIS.filter((c) => d[c] !== undefined);
         if (!kolom.length) tolak('Tidak ada perubahan.');
         // Kontrak aktif tidak boleh kehilangan data wajib status aktif.
@@ -241,6 +280,11 @@ export function pasangKontrak(api, { db, catat, izin }) {
           [...kolom.map((c) => d[c]), lama.id]);
         // Catat nama kolom saja, bukan nilainya (nilai kontrak sensitif).
         await catat(req, 'kontrak_diubah', 'kontrak', lama.id, `kolom: ${kolom.join(',')}`, t);
+        // Perubahan pokok (P7) setelah ada persetujuan membatalkannya. Tanggal hanya dihitung bila sebelumnya sudah terisi (melengkapi data TTD tidak).
+        const ubahPokok = kolom.filter((c) => (POKOK.includes(c) && norm(c, lama[c]) !== norm(c, d[c])) || (POKOK_TANGGAL.includes(c) && lama[c] && norm(c, lama[c]) !== norm(c, d[c])));
+        if (ubahPokok.length && STATUS_SUDAH_DISETUJUI.includes(lama.status)) {
+          await batalkanPersetujuan(t, catat, req, lama, `pokok kontrak diubah (${ubahPokok.join(', ')})`);
+        }
       }).catch((e) => { throw galatDb(e); });
       res.json(await tampil(lama.id, u));
     } catch (e) { next(e); }
@@ -258,6 +302,27 @@ export function pasangKontrak(api, { db, catat, izin }) {
       if (pesan) { await catat(req, 'transisi_ditolak', 'kontrak', k.id, `${k.status}->${ke}`); tolak(pesan, 409, 'transisi_tidak_sah'); }
       const larangan = tolakPelaku(u, k, ke);
       if (larangan) { await catat(req, 'transisi_dilarang', 'kontrak', k.id, `${k.status}->${ke}`); tolak(larangan, 403, 'dilarang'); }
+      if (k.status === 'review_legal' && ['review_finance', 'persetujuan_direksi', 'menunggu_ttd'].includes(ke)) {
+        const dd = await cekDueDiligence(db, k);
+        if (dd) { await catat(req, 'transisi_ditolak', 'kontrak', k.id, `${k.status}->${ke}: due diligence`); tolak(dd, 409, 'syarat_belum_terpenuhi'); }
+      }
+      if (k.status === 'menunggu_ttd' && ke === 'aktif') {
+        const ttd = await cekPenandatanganan(db, k);
+        if (ttd) { await catat(req, 'transisi_ditolak', 'kontrak', k.id, `${k.status}->${ke}: penandatanganan`); tolak(ttd, 409, 'syarat_belum_terpenuhi'); }
+      }
+      // Tata kelola tahap persetujuan: penugasan/delegasi, konflik kepentingan, satu orang satu tahap, pernyataan tanpa konflik.
+      const keputusanTahap = TAHAP[k.status] && ke !== 'dibatalkan';
+      if (keputusanTahap) {
+        const tolakTata = async (pesan) => { await catat(req, 'transisi_dilarang', 'kontrak', k.id, `${k.status}->${ke}: ${pesan}`); tolak(pesan, 403, 'dilarang'); };
+        if (!(await bolehBertindak(db, u, k))) await tolakTata('Tahap ini ditugaskan kepada penyetuju lain, atau Anda menyatakan konflik kepentingan.');
+        if (await db.satu('SELECT 1 FROM persetujuan WHERE kontrak_id = $1 AND pemberi_id = $2 AND tahap <> $3', [k.id, u.id, TAHAP[k.status]])) await tolakTata('Satu orang tidak boleh memutuskan lebih dari satu tahap pada kontrak yang sama.');
+        if ((await db.satu("SELECT nilai FROM pengaturan WHERE kunci = 'wajib_pernyataan_konflik'"))?.nilai === '1' && req.body?.tanpa_konflik !== true) {
+          tolak('Nyatakan bahwa Anda tidak memiliki konflik kepentingan atas kontrak ini.', 400, 'perlu_pernyataan_konflik');
+        }
+      }
+      if (ke === 'arsip' && k.legal_hold) tolak('Kontrak berstatus legal hold dan tidak boleh diarsipkan. Lepas legal hold dulu.', 409, 'legal_hold');
+      // Aksi persetujuan, aktivasi, dan pemutusan butuh verifikasi MFA yang segar.
+      if (['review_legal', 'review_finance', 'persetujuan_direksi', 'menunggu_ttd'].includes(k.status) || ['aktif', 'diputus'].includes(ke)) stepUp(req);
 
       // Langkah mundur dari tahap persetujuan = dikembalikan.
       const kembali = ke === 'draft' || (['review_finance', 'persetujuan_direksi'].includes(k.status) && ke === 'review_legal');
@@ -267,16 +332,20 @@ export function pasangKontrak(api, { db, catat, izin }) {
           [ke, k.id, k.status]);
         if (!r.rowCount) tolak('Status kontrak baru saja berubah. Muat ulang halaman lalu coba lagi.', 409, 'konflik');
         await t.jalankan('INSERT INTO riwayat_status (kontrak_id, status_lama, status_baru, pelaku_id, catatan) VALUES ($1,$2,$3,$4,$5)', [k.id, k.status, ke, u.id, catatan || null]);
-        if (TAHAP[k.status]) {
-          await t.jalankan('INSERT INTO persetujuan (kontrak_id, tahap, pemberi_id, keputusan, catatan) VALUES ($1,$2,$3,$4,$5)',
-            [k.id, TAHAP[k.status], u.id, kembali ? 'kembalikan' : 'setuju', catatan || null]);
+        // Nomor registrasi terbit sekali, saat usulan pertama kali diajukan ke Legal.
+        if (k.status === 'draft' && ke === 'review_legal' && !k.nomor_registrasi) await beriNomorRegistrasi(t, k);
+        if (TAHAP[k.status] && ke !== 'dibatalkan') { // menarik usulan bukan keputusan persetujuan
+          // Persetujuan terikat pada naskah (draf terbaru) yang dilihat penyetuju saat memutuskan.
+          const naskah = await t.satu("SELECT id, versi FROM dokumen WHERE kontrak_id = $1 AND kategori = 'draft' AND diarsipkan_pada IS NULL ORDER BY versi DESC LIMIT 1", [k.id]);
+          await t.jalankan('INSERT INTO persetujuan (kontrak_id, tahap, pemberi_id, keputusan, catatan, dokumen_id, dokumen_versi, tanpa_konflik) VALUES ($1,$2,$3,$4,$5,$6,$7,$8)',
+            [k.id, TAHAP[k.status], u.id, ke === 'ditolak' ? 'tolak' : kembali ? 'kembalikan' : 'setuju', catatan || null, naskah?.id ?? null, naskah?.versi ?? null, req.body?.tanpa_konflik === true]);
         }
         // Pesan notifikasi minimal: tanpa nilai dan tanpa alasan (alasan hanya di aplikasi).
         const teks = kembali ? `Kontrak ${k.judul} dikembalikan: lihat catatan di aplikasi.`
           : ['review_legal', 'review_finance', 'persetujuan_direksi'].includes(ke) ? `Kontrak ${k.judul} menunggu persetujuan Anda (tahap ${LABEL[ke]}).`
             : `Status kontrak ${k.judul} berubah menjadi ${LABEL[ke]}.`;
         for (const peran of EFEK[`${k.status}>${ke}`] ?? []) {
-          const orang = (await penerimaPeran(t, peran, k.divisi_id)).filter((x) => x.id !== u.id).map((x) => x.id);
+          const orang = (peran === TAHAP[ke] ? await penerimaTahap(t, k, peran) : (await penerimaPeran(t, peran, k.divisi_id)).map((x) => x.id)).filter((id) => id !== u.id);
           await buatNotifikasi(t, orang, { kontrakId: k.id, jenis: 'alur_kerja', pesan: teks });
         }
         await catat(req, 'transisi_status', 'kontrak', k.id, `${k.status}->${ke}`, t);
@@ -285,30 +354,11 @@ export function pasangKontrak(api, { db, catat, izin }) {
     } catch (e) { next(e); }
   });
 
-  api.post('/kontrak/:id/perpanjangan', izin('catat_perpanjangan'), async (req, res, next) => {
-    try {
-      const u = req.pengguna;
-      const k = await ambilKontrak(req.params.id, u);
-      if (!PANTAU.includes(k.status)) tolak('Hanya kontrak aktif atau dalam negosiasi yang bisa diperpanjang.', 409, 'transisi_tidak_sah');
-      const baru = req.body?.tanggal_berakhir_baru;
-      if (!tanggalSah(baru)) tolak('Tanggal berakhir baru harus berformat YYYY-MM-DD.');
-      if (selisihHari(baru, k.tanggal_berakhir) <= 0) tolak('Tanggal berakhir baru harus setelah tanggal berakhir lama.');
-      const catatan = String(req.body?.catatan ?? '').trim().slice(0, 5000) || null;
-      await db.tx(async (t) => {
-        const siklus = k.siklus_perpanjangan + 1;
-        const r = await t.jalankan("UPDATE kontrak SET tanggal_berakhir = $1, siklus_perpanjangan = $2, status = 'aktif', diubah_pada = now() WHERE id = $3 AND siklus_perpanjangan = $4",
-          [baru, siklus, k.id, k.siklus_perpanjangan]);
-        if (!r.rowCount) tolak('Kontrak baru saja diperpanjang oleh pengguna lain. Muat ulang halaman.', 409, 'konflik');
-        await t.jalankan('INSERT INTO perpanjangan (kontrak_id, siklus, tanggal_berakhir_lama, tanggal_berakhir_baru, dicatat_oleh, catatan) VALUES ($1,$2,$3,$4,$5,$6)',
-          [k.id, siklus, k.tanggal_berakhir, baru, u.id, catatan]);
-        if (k.status !== 'aktif') {
-          await t.jalankan("INSERT INTO riwayat_status (kontrak_id, status_lama, status_baru, pelaku_id, catatan) VALUES ($1,$2,'aktif',$3,'Perpanjangan dicatat')", [k.id, k.status, u.id]);
-        }
-        await catat(req, 'perpanjangan', 'kontrak', k.id, `${k.tanggal_berakhir}->${baru}`, t);
-      });
-      res.json(await tampil(k.id, u));
-    } catch (e) { next(e); }
-  });
+  pasangPerpanjangan(api, { db, catat, izin, ambilKontrak, tampil });
+  pasangPenugasan(api, { db, catat, izin, ambilKontrak });
+  pasangPenandatanganan(api, { db, catat, izin, ambilKontrak });
+  pasangKepatuhan(api, { db, catat, izin, ambilKontrak });
+  pasangBerkas(api, { db, catat, izin, ambilKontrak, bolehLihatDok });
 
   // ---------- Dokumen (tautan; dokumen asli tetap di Drive/SharePoint) ----------
   api.post('/kontrak/:id/dokumen', izin('unggah_dokumen'), async (req, res, next) => {
@@ -328,14 +378,7 @@ export function pasangKontrak(api, { db, catat, izin }) {
       if (izinDomain.length && !izinDomain.some((d) => host === d || host.endsWith(`.${d}`))) {
         tolak(`Domain ${host} tidak diizinkan. Gunakan: ${izinDomain.join(', ')}.`);
       }
-      const dok = await db.tx(async (t) => {
-        await t.jalankan('SELECT 1 FROM kontrak WHERE id = $1 FOR UPDATE', [k.id]); // serialkan versi per kontrak
-        const v = (await t.satu('SELECT COALESCE(MAX(versi), 0)::int AS v FROM dokumen WHERE kontrak_id = $1 AND kategori = $2', [k.id, kategori])).v + 1;
-        const r = await t.satu('INSERT INTO dokumen (kontrak_id, kategori, nama, lokasi, versi, diunggah_oleh) VALUES ($1,$2,$3,$4,$5,$6) RETURNING id, kategori, nama, versi',
-          [k.id, kategori, nama, lokasi, v, u.id]);
-        await catat(req, 'dokumen_ditambah', 'dokumen', r.id, `${kategori} v${v}`, t);
-        return r;
-      });
+      const dok = await simpanDokumen({ db, catat, req, k, kategori, nama, lokasi });
       res.status(201).json(dok);
     } catch (e) { next(e); }
   });
@@ -348,6 +391,7 @@ export function pasangKontrak(api, { db, catat, izin }) {
       if (!d) tolak('Dokumen tidak ditemukan.', 404, 'tidak_ditemukan');
       const k = await ambilKontrak(d.kontrak_id, u);
       if (!bolehLihatDok(u, k, d.kategori)) tolak('Dokumen tidak ditemukan.', 404, 'tidak_ditemukan');
+      if (d.sumber === 'unggah') return res.redirect(302, `/api/v1/dokumen/${d.id}/unduh`);
       await catat(req, 'dokumen_dibuka', 'dokumen', d.id, d.kategori);
       res.redirect(302, d.lokasi);
     } catch (e) { next(e); }
@@ -426,7 +470,7 @@ export function pasangKontrak(api, { db, catat, izin }) {
       if (u.peran === 'finance') daftar = daftar.filter((k) => Number(k.nilai_kontrak) > 0); // hanya data bernilai
       const nilai = boleh(u.peran, 'lihat_nilai');
       const kolom = [
-        ['Nomor kontrak', (k) => k.nomor_kontrak], ['Judul', (k) => k.judul], ['Jenis dokumen', (k) => k.jenis_dokumen], ['Counterparty', (k) => k.counterparty_nama],
+        ['Nomor registrasi', (k) => k.nomor_registrasi], ['Nomor kontrak', (k) => k.nomor_kontrak], ['Judul', (k) => k.judul], ['Jenis dokumen', (k) => k.jenis_dokumen], ['Counterparty', (k) => k.counterparty_nama],
         ['Divisi', (k) => k.divisi_nama], ['PIC', (k) => k.pic_nama], ['Status', (k) => LABEL[k.status]], ['Tanggal mulai', (k) => k.tanggal_mulai],
         ['Tanggal berakhir', (k) => k.tanggal_berakhir], ['Sisa hari', (k) => k.sisa_hari], ['Tingkat', (k) => k.tingkat], ['Batas notice', (k) => k.tanggal_batas_notice],
         ['Auto-renew', (k) => (k.perpanjangan_otomatis ? 'Ya' : 'Tidak')], ['Tingkat risiko', (k) => k.tingkat_risiko],

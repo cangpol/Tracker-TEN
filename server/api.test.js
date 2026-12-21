@@ -92,8 +92,10 @@ test('alur lengkap dengan syarat dokumen: draft -> aktif -> perpanjangan', async
   assert.equal(d.tingkat, 'oranye');
   assert.equal(d.notice_terlewat, true);
   assert.equal((await legal('POST', `/kontrak/${k.id}/perpanjangan`, { tanggal_berakhir_baru: tambahHari(H, 10) })).status, 400);
+  assert.equal((await legal('POST', `/kontrak/${k.id}/perpanjangan`, { tanggal_berakhir_baru: tambahHari(H, 400) })).status, 409, 'perpanjangan wajib dokumen adendum');
+  await legal('POST', `/kontrak/${k.id}/dokumen`, dok('adendum'));
   const p = await legal('POST', `/kontrak/${k.id}/perpanjangan`, { tanggal_berakhir_baru: tambahHari(H, 400) });
-  assert.equal(p.status, 200);
+  assert.equal(p.status, 200); // tanpa nilai dan risiko tidak tinggi: tanpa tahap persetujuan lanjutan
   assert.equal(p.data.siklus_perpanjangan, 1);
   assert.equal((await legal('GET', `/kontrak/${k.id}`)).data.perpanjangan[0].tanggal_berakhir_lama, d.tanggal_berakhir);
 });
@@ -151,10 +153,10 @@ test('routing persetujuan: kontrak bernilai wajib melalui Finance; langkah dilew
   const lompat = await T(legal2, id, 'menunggu_ttd');
   assert.equal(lompat.status, 409);
   assert.match(lompat.data.pesan, /Review Finance/);
-  assert.deepEqual((await legal2('GET', `/kontrak/${id}`)).data.transisi_tersedia, ['draft', 'review_finance']); // loncatan tidak ditawarkan
+  assert.deepEqual((await legal2('GET', `/kontrak/${id}`)).data.transisi_tersedia, ['draft', 'review_finance', 'ditolak', 'dibatalkan']); // loncatan tidak ditawarkan
   assert.equal((await T(legal2, id, 'review_finance')).status, 200);
   assert.equal((await T(legal, id, 'menunggu_ttd')).status, 403); // bukan Finance
-  assert.deepEqual((await finance('GET', `/kontrak/${id}`)).data.transisi_tersedia.sort(), ['menunggu_ttd', 'review_legal']);
+  assert.deepEqual((await finance('GET', `/kontrak/${id}`)).data.transisi_tersedia.sort(), ['ditolak', 'menunggu_ttd', 'review_legal']);
   assert.equal((await T(finance, id, 'menunggu_ttd')).status, 200);
   const p = (await legal('GET', `/kontrak/${id}`)).data.persetujuan;
   assert.deepEqual(p.map((x) => [x.tahap, x.keputusan]).reverse(), [['legal', 'setuju'], ['finance', 'setuju']]);

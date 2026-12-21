@@ -54,7 +54,7 @@ export const uang = (v, mataUang = 'IDR') => {
 export const STATUS_LABEL = {
   draft: 'Draft', review_legal: 'Review Legal', review_finance: 'Review Finance', persetujuan_direksi: 'Persetujuan Direksi',
   menunggu_ttd: 'Menunggu TTD', aktif: 'Aktif', negosiasi_perpanjangan: 'Negosiasi Perpanjangan',
-  berakhir: 'Berakhir', diputus: 'Diputus', dibatalkan: 'Dibatalkan', arsip: 'Arsip',
+  berakhir: 'Berakhir', diputus: 'Diputus', dibatalkan: 'Dibatalkan', ditolak: 'Ditolak', arsip: 'Arsip',
 };
 
 const TINGKAT = {

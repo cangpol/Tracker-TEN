@@ -68,8 +68,8 @@ test('routing persetujuan: nilai > 0 -> Finance; risiko tinggi atau nilai >= amb
   assert.equal(tujuanSetelahFinance(k({ nilai_kontrak: '99999999' }), AMBANG_BAWAAN), 'menunggu_ttd');
   assert.match(cekTransisi(k({ nilai_kontrak: '5' }), 'menunggu_ttd', 'x'), /Review Finance/);
   assert.equal(cekTransisi(k({ nilai_kontrak: '5' }), 'review_finance', 'x'), null);
-  assert.deepEqual(transisiTersedia(k({ nilai_kontrak: '5' })), ['draft', 'review_finance']);
-  assert.deepEqual(transisiTersedia(k()), ['draft', 'menunggu_ttd']);
+  assert.deepEqual(transisiTersedia(k({ nilai_kontrak: '5' })), ['draft', 'review_finance', 'ditolak', 'dibatalkan']);
+  assert.deepEqual(transisiTersedia(k()), ['draft', 'menunggu_ttd', 'ditolak', 'dibatalkan']);
 });
 
 test('pemicu reminder dari tanggal berakhir dan batas notice', () => {

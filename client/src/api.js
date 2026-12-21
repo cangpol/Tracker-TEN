@@ -1,5 +1,5 @@
-export class GalatApi extends Error {
-  constructor(status, pesan) { super(pesan); this.status = status; }
+class GalatApi extends Error {
+  constructor(status, pesan, kode) { super(pesan); this.status = status; this.kode = kode; }
 }
 
 export async function api(metode, path, body) {
@@ -15,7 +15,7 @@ export async function api(metode, path, body) {
     throw new GalatApi(0, 'Tidak dapat terhubung ke server. Periksa koneksi Anda.');
   }
   const data = await r.json().catch(() => null);
-  if (!r.ok) throw new GalatApi(r.status, data?.pesan || 'Terjadi kesalahan. Coba lagi.');
+  if (!r.ok) throw new GalatApi(r.status, data?.pesan || 'Terjadi kesalahan. Coba lagi.', data?.kode);
   return data;
 }
 

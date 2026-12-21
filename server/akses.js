@@ -24,6 +24,16 @@ const IZIN = {
   kelola_divisi: ['admin_sistem'],
   kelola_master_bisnis: ['legal'],
   kelola_hari_libur: ['legal'], // peran partnership menyusul di S2
+  catat_penandatanganan: ['legal'],
+  kelola_counterparty: ['legal'],
+  kelola_klausul: ['legal'],
+  kelola_pdp: ['legal'],
+  lihat_pdp: ['legal', 'direksi', 'viewer'],
+  catat_due_diligence: ['legal'],
+  tugaskan_penyetuju: ['legal'],
+  buat_delegasi: ['legal', 'finance', 'direksi'],
+  lihat_kewenangan: ['legal', 'finance', 'direksi'],
+  kelola_kewenangan: ['direksi'], // matriks kewenangan (DoA) ditetapkan pemegang kewenangan, bukan Legal
   ekspor: ['legal', 'pic', 'finance', 'direksi'],
 };
 
@@ -42,24 +52,27 @@ const OLEH = {
   'persetujuan_direksi>menunggu_ttd': ['direksi'], 'persetujuan_direksi>review_legal': ['direksi'],
   'menunggu_ttd>aktif': ['legal'],
   'aktif>negosiasi_perpanjangan': ['pic', 'legal'], 'aktif>diputus': ['direksi'],
-  'berakhir>arsip': ['legal'], 'diputus>arsip': ['legal'], 'dibatalkan>arsip': ['legal'],
+  'review_legal>ditolak': ['legal'], 'review_finance>ditolak': ['finance'], 'persetujuan_direksi>ditolak': ['direksi'],
+  'review_legal>dibatalkan': ['pic', 'legal'], 'review_finance>dibatalkan': ['pic', 'legal'], 'persetujuan_direksi>dibatalkan': ['pic', 'legal'], 'menunggu_ttd>dibatalkan': ['pic', 'legal'],
+  'ditolak>arsip': ['legal'], 'berakhir>arsip': ['legal'], 'diputus>arsip': ['legal'], 'dibatalkan>arsip': ['legal'],
 };
 // Tahap yang bersifat persetujuan: pelaku tidak boleh sama dengan pembuat kontrak (ATURAN bagian 6 butir 6).
 const TAHAP_SETUJU = new Set(['review_legal', 'review_finance', 'persetujuan_direksi']);
 
-export const bolehTransisi = (peran, dari, ke) => !!OLEH[`${dari}>${ke}`]?.includes(peran);
+const bolehTransisi = (peran, dari, ke) => !!OLEH[`${dari}>${ke}`]?.includes(peran);
 
 /** Alasan transisi ditolak karena orangnya (bukan karena status), atau null. */
 export function tolakPelaku(user, k, ke) {
   if (!bolehTransisi(user.peran, k.status, ke)) return 'Peran Anda tidak berwenang melakukan perubahan status ini.';
-  if (TAHAP_SETUJU.has(k.status) && k.dibuat_oleh && k.dibuat_oleh === user.id) {
+  // Pengusul boleh menarik usulannya sendiri; semua keputusan persetujuan lain tidak boleh oleh pembuat.
+  if (ke !== 'dibatalkan' && TAHAP_SETUJU.has(k.status) && k.dibuat_oleh && k.dibuat_oleh === user.id) {
     return 'Penyetuju tidak boleh sama dengan pembuat kontrak. Minta orang lain menyetujui.';
   }
   return null;
 }
 
 // PIC hanya boleh mengubah data sebelum status Menunggu TTD.
-export const STATUS_PIC_BOLEH_UBAH = ['draft', 'review_legal', 'review_finance', 'persetujuan_direksi'];
+const STATUS_PIC_BOLEH_UBAH = ['draft', 'review_legal', 'review_finance', 'persetujuan_direksi'];
 
 export function bolehUbah(user, k) {
   if (!boleh(user.peran, 'ubah_kontrak')) return false;

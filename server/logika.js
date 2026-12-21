@@ -2,7 +2,7 @@
 
 export const STATUS = [
   'draft', 'review_legal', 'review_finance', 'persetujuan_direksi', 'menunggu_ttd',
-  'aktif', 'negosiasi_perpanjangan', 'berakhir', 'diputus', 'dibatalkan', 'arsip',
+  'aktif', 'negosiasi_perpanjangan', 'berakhir', 'diputus', 'dibatalkan', 'ditolak', 'arsip',
 ];
 
 const PANTAU = ['aktif', 'negosiasi_perpanjangan'];
@@ -10,19 +10,21 @@ const PANTAU = ['aktif', 'negosiasi_perpanjangan'];
 // 'berakhir' hanya oleh job sistem; negosiasi -> aktif hanya lewat perpanjangan.
 export const TRANSISI = {
   draft: ['review_legal', 'dibatalkan'],
-  review_legal: ['draft', 'review_finance', 'persetujuan_direksi', 'menunggu_ttd'],
-  review_finance: ['review_legal', 'persetujuan_direksi', 'menunggu_ttd'],
-  persetujuan_direksi: ['menunggu_ttd', 'review_legal'],
-  menunggu_ttd: ['aktif'],
+  // 'ditolak' = keputusan negatif penyetuju tahap itu (final; usulan baru = kontrak baru). 'dibatalkan' = ditarik pengusul.
+  review_legal: ['draft', 'review_finance', 'persetujuan_direksi', 'menunggu_ttd', 'ditolak', 'dibatalkan'],
+  review_finance: ['review_legal', 'persetujuan_direksi', 'menunggu_ttd', 'ditolak', 'dibatalkan'],
+  persetujuan_direksi: ['menunggu_ttd', 'review_legal', 'ditolak', 'dibatalkan'],
+  menunggu_ttd: ['aktif', 'dibatalkan'],
   aktif: ['negosiasi_perpanjangan', 'diputus'],
   negosiasi_perpanjangan: [],
   berakhir: ['arsip'],
   diputus: ['arsip'],
   dibatalkan: ['arsip'],
+  ditolak: ['arsip'],
   arsip: [],
 };
 
-const WAJIB_ALASAN = new Set(['draft', 'dibatalkan', 'diputus', 'review_legal']);
+const WAJIB_ALASAN = new Set(['draft', 'dibatalkan', 'diputus', 'review_legal', 'ditolak']);
 
 export const AMBANG_BAWAAN = { kuning: 180, oranye: 90, direksi: 0 };
 
@@ -51,7 +53,7 @@ export function rentang(amb = AMBANG_BAWAAN) {
     min: i === 0 ? -Infinity : batas[i - 1] + 1, max: i < batas.length ? batas[i] : Infinity,
   }));
 }
-export const rentangDari = (sisa, amb) => rentang(amb).find((r) => sisa >= r.min && sisa <= r.max).id;
+const rentangDari = (sisa, amb) => rentang(amb).find((r) => sisa >= r.min && sisa <= r.max).id;
 
 /** Bidang turunan: tidak disimpan di database. */
 export function hitung(k, hari, amb = AMBANG_BAWAAN) {
@@ -85,7 +87,7 @@ export function hitung(k, hari, amb = AMBANG_BAWAAN) {
 // ---------- SLA dalam hari kerja (ATURAN_ALUR_SOP bagian 11 butir 1-5) ----------
 
 /** Hari kerja = Senin-Jumat yang tidak ada di `libur` (Set berisi YYYY-MM-DD). */
-export const hariKerja = (tanggal, libur) => {
+const hariKerja = (tanggal, libur) => {
   const hari = new Date(ms(tanggal)).getUTCDay();
   return hari !== 0 && hari !== 6 && !libur.has(tanggal);
 };
@@ -168,14 +170,22 @@ export function cekTransisi(k, ke, catatan, amb = AMBANG_BAWAAN) {
 
 const LABEL_TAHAP = { review_finance: 'Review Finance', persetujuan_direksi: 'Persetujuan Direksi', menunggu_ttd: 'Menunggu TTD' };
 
-/** Finance wajib bila kontrak bernilai. */
-export const perluFinance = (k) => Number(k.nilai_kontrak) > 0;
+/** Aturan matriks kewenangan (DoA) yang cocok dengan kontrak. Kosong/null pada aturan = berlaku untuk semua. */
+export const aturanCocok = (k, a) => {
+  const nilai = Number(k.nilai_kontrak) || 0;
+  return a.aktif !== false && (!a.jenis_dokumen || a.jenis_dokumen === k.jenis_dokumen) && (!a.risiko || a.risiko === k.tingkat_risiko)
+    && nilai >= Number(a.nilai_min || 0) && (a.nilai_maks == null || nilai < Number(a.nilai_maks));
+};
+const dariAturan = (k, amb, kolom) => !!amb?.kewenangan?.some((a) => a[kolom] && aturanCocok(k, a));
+
+/** Finance wajib bila kontrak bernilai. Matriks kewenangan hanya menambah syarat, tidak pernah menghapus aturan dasar. */
+export const perluFinance = (k, amb = AMBANG_BAWAAN) => Number(k.nilai_kontrak) > 0 || dariAturan(k, amb, 'wajib_finance');
 
 /** Direksi wajib bila nilai >= ambang (0 = ambang nonaktif) atau risiko tinggi. */
 export const perluDireksi = (k, amb = AMBANG_BAWAAN) =>
-  k.tingkat_risiko === 'tinggi' || (amb.direksi > 0 && Number(k.nilai_kontrak) >= amb.direksi);
+  k.tingkat_risiko === 'tinggi' || (amb.direksi > 0 && Number(k.nilai_kontrak) >= amb.direksi) || dariAturan(k, amb, 'wajib_direksi');
 
-export const tujuanSetelahLegal = (k, amb) => (perluFinance(k) ? 'review_finance' : perluDireksi(k, amb) ? 'persetujuan_direksi' : 'menunggu_ttd');
+export const tujuanSetelahLegal = (k, amb) => (perluFinance(k, amb) ? 'review_finance' : perluDireksi(k, amb) ? 'persetujuan_direksi' : 'menunggu_ttd');
 export const tujuanSetelahFinance = (k, amb) => (perluDireksi(k, amb) ? 'persetujuan_direksi' : 'menunggu_ttd');
 
 /** Hasil job harian: kontrak yang harus menjadi 'berakhir' (auto-renew butuh konfirmasi Legal, tidak ikut). */

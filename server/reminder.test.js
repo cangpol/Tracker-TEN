@@ -98,6 +98,7 @@ test('perpanjangan mereset siklus: reminder dihitung ulang', async () => {
   const sebelum = await hitungNotif('pic@uji.test');
   assert.ok(sebelum >= 1);
   assert.equal((await jalankanReminder(u.db)).notifikasi_baru, 0);
+  await legal('POST', `/kontrak/${id}/dokumen`, { kategori: 'adendum', nama: 'Adendum', lokasi: 'https://drive.example/adendum' });
   const p = await legal('POST', `/kontrak/${id}/perpanjangan`, { tanggal_berakhir_baru: tambahHari(H, 500) });
   assert.equal(p.status, 200); assert.equal(p.data.siklus_perpanjangan, 1);
   assert.equal((await jalankanReminder(u.db)).notifikasi_baru, 0); // masih jauh
@@ -182,6 +183,6 @@ test('cron: ditolak tanpa rahasia yang benar; nonaktif bila CRON_SECRET kosong',
     assert.equal(r.status, 200);
     const j = await r.json();
     assert.ok('berakhir' in j && 'reminder' in j);
-    assert.deepEqual(Object.keys(await (await panggil('reminder', 'Bearer rahasia-cron-uji-123')).json()), ['reminder']);
+    assert.deepEqual(Object.keys(await (await panggil('reminder', 'Bearer rahasia-cron-uji-123')).json()), ['reminder', 'persetujuan_kedaluwarsa', 'eskalasi_sla']);
   } finally { delete process.env.CRON_SECRET; }
 });

@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { get, kirim } from '../api.js';
 import { Ikon, Tingkat, StatusLencana, StatusSla, Tanda, Status, useData, useSaya, bisa, tanggal, sisaTeks, uang, STATUS_LABEL } from '../ui.jsx';
 
-const BUTUH_ALASAN = ['draft', 'review_legal', 'dibatalkan', 'diputus'];
+const BUTUH_ALASAN = ['draft', 'review_legal', 'dibatalkan', 'diputus', 'ditolak'];
 const ALUR = ['draft', 'review_legal', 'review_finance', 'persetujuan_direksi', 'menunggu_ttd', 'aktif'];
 
 /** Menu ubah status per baris. Isinya hanya tahap yang sah menurut server (aturan sama dengan halaman detail). */
@@ -11,15 +11,16 @@ function UbahStatus({ k, selesai }) {
   const [catatan, setCatatan] = useState('');
   const [proses, setProses] = useState(false);
   const [galat, setGalat] = useState('');
+  const [tanpaKonflik, setTanpaKonflik] = useState(false);
   const dlg = useRef(null);
   const pilihan = k.transisi_tersedia ?? [];
   const wajib = (BUTUH_ALASAN.includes(ke) && k.status !== 'draft') || ke === 'dibatalkan';
   useEffect(() => { if (ke) dlg.current?.showModal(); }, [ke]);
   if (!pilihan.length) return <span className="sub">—</span>;
-  const tutup = () => { dlg.current?.close(); setKe(''); setCatatan(''); setGalat(''); };
+  const tutup = () => { dlg.current?.close(); setKe(''); setCatatan(''); setGalat(''); setTanpaKonflik(false); };
   const kirimUbah = async (e) => {
     e.preventDefault(); setProses(true); setGalat('');
-    try { await kirim('POST', `/kontrak/${k.id}/transisi`, { ke, catatan }); tutup(); selesai(); }
+    try { await kirim('POST', `/kontrak/${k.id}/transisi`, { ke, catatan, tanpa_konflik: tanpaKonflik }); tutup(); selesai(); }
     catch (x) { setGalat(x.message); } finally { setProses(false); }
   };
   return (
@@ -35,6 +36,12 @@ function UbahStatus({ k, selesai }) {
           <label>Catatan {wajib ? '(wajib)' : '(opsional)'}
             <textarea value={catatan} onChange={(e) => setCatatan(e.target.value)} maxLength={5000} required={wajib} />
           </label>
+          {['review_legal', 'review_finance', 'persetujuan_direksi'].includes(k.status) && ke !== 'dibatalkan' && (
+            <label style={{ display: 'flex', gap: 8, alignItems: 'flex-start' }}>
+              <input type="checkbox" checked={tanpaKonflik} onChange={(e) => setTanpaKonflik(e.target.checked)} style={{ width: 'auto', marginTop: 3 }} />
+              <span>Saya menyatakan tidak memiliki konflik kepentingan atas kontrak ini.</span>
+            </label>
+          )}
           {galat && <p className="galat" role="alert">{galat}</p>}
           <div className="baris" style={{ justifyContent: 'flex-end', marginTop: 12 }}>
             <button type="button" className="btn" onClick={tutup}>Batal</button>

@@ -1,12 +1,14 @@
 import { useState } from 'react';
 import { get, kirim } from '../api.js';
-import { Ikon, Tingkat, StatusLencana, StatusSla, Tanda, Status, useData, tanggal, waktu, sisaTeks, uang, STATUS_LABEL, KATEGORI_LABEL, TAHAP_LABEL, JENIS_KONTRAK_LABEL } from '../ui.jsx';
+import { UnggahBerkas, BandingVersi, Penandatanganan, KlausulSkor } from './Fase2.jsx';
+import { useSaya, Ikon, Tingkat, StatusLencana, StatusSla, Tanda, Status, useData, tanggal, waktu, sisaTeks, uang, STATUS_LABEL, KATEGORI_LABEL, TAHAP_LABEL, JENIS_KONTRAK_LABEL } from '../ui.jsx';
 
-const BERISIKO = ['diputus', 'dibatalkan', 'arsip'];
-const BUTUH_ALASAN = ['draft', 'review_legal', 'dibatalkan', 'diputus'];
+const TAHAP_PERSETUJUAN = ['review_legal', 'review_finance', 'persetujuan_direksi'];
+const BERISIKO = ['diputus', 'dibatalkan', 'ditolak', 'arsip'];
+const BUTUH_ALASAN = ['draft', 'review_legal', 'dibatalkan', 'diputus', 'ditolak'];
 
 const ALUR = [['draft', 'Draft'], ['review_legal', 'Review Legal'], ['review_finance', 'Review Finance'], ['persetujuan_direksi', 'Persetujuan Direksi'], ['menunggu_ttd', 'Menunggu TTD'], ['aktif', 'Aktif']];
-const POSISI = { dibatalkan: 0, negosiasi_perpanjangan: 5, berakhir: 5, diputus: 5, arsip: 5 };
+const POSISI = { dibatalkan: 0, ditolak: 0, negosiasi_perpanjangan: 5, berakhir: 5, diputus: 5, arsip: 5 };
 
 /** Stepper alur status. Langkah Finance/Direksi yang tidak pernah dilalui ditandai 'dilewati'. */
 function Alur({ k }) {
@@ -65,11 +67,31 @@ function Info({ k }) {
   );
 }
 
+/** Verifikasi ulang MFA (step-up) sebelum aksi persetujuan. */
+function VerifikasiMfa({ onSelesai, onGalat }) {
+  const [kode, setKode] = useState('');
+  const [proses, setProses] = useState(false);
+  const cek = async () => {
+    setProses(true);
+    try { await kirim('POST', '/auth/mfa/verifikasi', { kode }); setKode(''); onSelesai(); }
+    catch (err) { onGalat(err.message); } finally { setProses(false); }
+  };
+  return (
+    <div className="tumpuk">
+      <label>Kode MFA (verifikasi ulang untuk aksi persetujuan)
+        <input value={kode} onChange={(e) => setKode(e.target.value)} inputMode="numeric" maxLength={7} autoComplete="one-time-code" /></label>
+      <div><button type="button" className="btn" disabled={proses || !kode} onClick={cek}>Verifikasi</button></div>
+    </div>
+  );
+}
+
 function UbahStatus({ k, selesai }) {
   const [ke, setKe] = useState('');
   const [catatan, setCatatan] = useState('');
   const [galat, setGalat] = useState('');
   const [proses, setProses] = useState(false);
+  const [perluMfa, setPerluMfa] = useState(false);
+  const [tanpaKonflik, setTanpaKonflik] = useState(false);
   // Negosiasi -> aktif hanya lewat form perpanjangan (aturan bisnis).
   const pilihan = k.transisi_tersedia;
   if (!pilihan.length) return <p style={{ margin: 0, color: 'var(--muted)' }}>Tidak ada perubahan status yang dapat Anda lakukan pada tahap ini.</p>;
@@ -78,12 +100,14 @@ function UbahStatus({ k, selesai }) {
     e.preventDefault();
     if (BERISIKO.includes(ke) && !confirm(`Ubah status ke "${STATUS_LABEL[ke]}"? Tindakan ini tercatat di riwayat.`)) return;
     setProses(true); setGalat('');
-    try { await kirim('POST', `/kontrak/${k.id}/transisi`, { ke, catatan }); setKe(''); setCatatan(''); selesai(); }
-    catch (err) { setGalat(err.message); } finally { setProses(false); }
+    try { await kirim('POST', `/kontrak/${k.id}/transisi`, { ke, catatan, tanpa_konflik: tanpaKonflik }); setKe(''); setCatatan(''); setTanpaKonflik(false); selesai(); }
+    catch (err) { setGalat(err.message); if (err.kode === 'perlu_mfa_ulang') setPerluMfa(true); } finally { setProses(false); }
   };
+  const perluPernyataan = k.wajib_pernyataan_konflik && TAHAP_PERSETUJUAN.includes(k.status) && ke && ke !== 'dibatalkan';
   return (
     <form className="tumpuk" onSubmit={simpan}>
       {galat && <p className="galat" role="alert">{galat}</p>}
+      {perluMfa && <VerifikasiMfa onSelesai={() => { setPerluMfa(false); setGalat(''); }} onGalat={setGalat} />}
       <label>Ubah status ke
         <select value={ke} onChange={(e) => setKe(e.target.value)} required>
           <option value="">Pilih status…</option>
@@ -93,12 +117,62 @@ function UbahStatus({ k, selesai }) {
       <label>Catatan {BUTUH_ALASAN.includes(ke) && k.status !== 'draft' || ke === 'dibatalkan' ? '(wajib)' : '(opsional)'}
         <textarea value={catatan} onChange={(e) => setCatatan(e.target.value)} maxLength={5000} />
       </label>
-      <div><button className="btn utama" disabled={proses || !ke}>Simpan status</button></div>
+      {perluPernyataan && (
+        <label style={{ display: 'flex', gap: 8, alignItems: 'flex-start' }}>
+          <input type="checkbox" checked={tanpaKonflik} onChange={(e) => setTanpaKonflik(e.target.checked)} style={{ width: 'auto', marginTop: 3 }} />
+          <span>Saya menyatakan tidak memiliki konflik kepentingan atas kontrak ini.</span>
+        </label>
+      )}
+      <div><button className="btn utama" disabled={proses || !ke || (perluPernyataan && !tanpaKonflik)}>Simpan status</button></div>
     </form>
   );
 }
 
+const STATUS_USULAN = { menunggu: 'Menunggu', disetujui: 'Disetujui', ditolak: 'Ditolak', dibatalkan: 'Dibatalkan' };
+const NAMA_TAHAP = { finance: 'Finance', direksi: 'Direksi' };
+
+/** Usulan perpanjangan: tahap berjalan, keputusan, dan aksi bagi penyetuju yang berwenang. */
+function Usulan({ k, selesai }) {
+  const [galat, setGalat] = useState('');
+  const [proses, setProses] = useState(false);
+  const [catatan, setCatatan] = useState('');
+  const [perluMfa, setPerluMfa] = useState(false);
+  if (!k.usulan_perpanjangan.length) return null;
+  const jalan = async (path, body) => {
+    setProses(true); setGalat('');
+    try { await kirim('POST', path, body); setCatatan(''); selesai(); }
+    catch (err) { setGalat(err.message); if (err.kode === 'perlu_mfa_ulang') setPerluMfa(true); } finally { setProses(false); }
+  };
+  return (
+    <section className="kartu">
+      <h2 style={{ marginBottom: 14 }}>Usulan perpanjangan</h2>
+      {galat && <p className="galat" role="alert">{galat}</p>}
+      {perluMfa && <VerifikasiMfa onSelesai={() => { setPerluMfa(false); setGalat(''); }} onGalat={setGalat} />}
+      <ol className="garis">
+        {k.usulan_perpanjangan.map((x) => (
+          <li key={x.id}>
+            <strong>{tanggal(x.tanggal_berakhir_dasar)} → {tanggal(x.tanggal_berakhir_baru)} · {STATUS_USULAN[x.status]}</strong>
+            <div className="sub">{waktu(x.diajukan_pada)} · diajukan {x.pengaju_nama}{x.tahap_sekarang ? ` · menunggu ${NAMA_TAHAP[x.tahap_sekarang]}` : ''}</div>
+            {x.persetujuan.map((p, i) => <div key={i} className="sub">{NAMA_TAHAP[p.tahap]}: {p.keputusan === 'setuju' ? 'setuju' : 'tolak'} oleh {p.pemberi_nama}{p.catatan ? ` — ${p.catatan}` : ''}</div>)}
+            {x.bisa_putuskan && (
+              <div className="tumpuk" style={{ marginTop: 8 }}>
+                <label>Catatan (wajib bila menolak)<textarea value={catatan} onChange={(e) => setCatatan(e.target.value)} maxLength={5000} /></label>
+                <div>
+                  <button className="btn utama" disabled={proses} onClick={() => jalan(`/usulan-perpanjangan/${x.id}/keputusan`, { keputusan: 'setuju', catatan })}>Setujui</button>{' '}
+                  <button className="btn" disabled={proses || !catatan.trim()} onClick={() => jalan(`/usulan-perpanjangan/${x.id}/keputusan`, { keputusan: 'tolak', catatan })}>Tolak</button>
+                </div>
+              </div>
+            )}
+            {x.bisa_tarik && <div style={{ marginTop: 8 }}><button className="btn kecil" disabled={proses} onClick={() => confirm('Tarik usulan ini?') && jalan(`/usulan-perpanjangan/${x.id}/tarik`, {})}>Tarik usulan</button></div>}
+          </li>
+        ))}
+      </ol>
+    </section>
+  );
+}
+
 function Perpanjang({ k, selesai }) {
+  const [perluMfa, setPerluMfa] = useState(false);
   const [baru, setBaru] = useState('');
   const [catatan, setCatatan] = useState('');
   const [galat, setGalat] = useState('');
@@ -107,14 +181,16 @@ function Perpanjang({ k, selesai }) {
     e.preventDefault();
     setProses(true); setGalat('');
     try { await kirim('POST', `/kontrak/${k.id}/perpanjangan`, { tanggal_berakhir_baru: baru, catatan }); setBaru(''); setCatatan(''); selesai(); }
-    catch (err) { setGalat(err.message); } finally { setProses(false); }
+    catch (err) { setGalat(err.message); if (err.kode === 'perlu_mfa_ulang') setPerluMfa(true); } finally { setProses(false); }
   };
   return (
     <form className="tumpuk" onSubmit={simpan}>
+      <p className="sub" style={{ margin: 0 }}>Wajib mengunggah dokumen adendum (kategori adendum) lebih dulu. Kontrak bernilai atau berisiko tinggi menunggu persetujuan Finance/Direksi sebelum tanggal berubah.</p>
       {galat && <p className="galat" role="alert">{galat}</p>}
+      {perluMfa && <VerifikasiMfa onSelesai={() => { setPerluMfa(false); setGalat(''); }} onGalat={setGalat} />}
       <label>Tanggal berakhir baru<input type="date" value={baru} min={k.tanggal_berakhir} onChange={(e) => setBaru(e.target.value)} required /></label>
       <label>Catatan (opsional)<textarea value={catatan} onChange={(e) => setCatatan(e.target.value)} maxLength={5000} /></label>
-      <div><button className="btn utama" disabled={proses}><Ikon n="ulang" />Catat perpanjangan</button></div>
+      <div><button className="btn utama" disabled={proses}><Ikon n="ulang" />Ajukan perpanjangan</button></div>
     </form>
   );
 }
@@ -185,12 +261,62 @@ function Persetujuan({ k }) {
         <ol className="garis">
           {k.persetujuan.map((p) => (
             <li key={p.id}>
-              <strong>Tahap {TAHAP_LABEL[p.tahap]}: <span className={`lencana ${p.keputusan === 'setuju' ? 'hijau' : 'oranye'}`}>{p.keputusan === 'setuju' ? 'Disetujui' : 'Dikembalikan'}</span></strong>
-              <div className="sub">{waktu(p.waktu)} · {p.pemberi_nama}</div>
+              <strong>Tahap {TAHAP_LABEL[p.tahap]}: <span className={`lencana ${p.keputusan === 'setuju' ? 'hijau' : 'oranye'}`}>{p.keputusan === 'setuju' ? 'Disetujui' : p.keputusan === 'tolak' ? 'Ditolak' : 'Dikembalikan'}</span></strong>
+              <div className="sub">{waktu(p.waktu)} · {p.pemberi_nama}{p.dokumen_versi ? ` · naskah draf v${p.dokumen_versi}` : ''}{p.tanpa_konflik ? ' · pernyataan tanpa konflik' : ''}</div>
               {p.catatan && <div>{p.catatan}</div>}
             </li>
           ))}
         </ol>
+      )}
+    </section>
+  );
+}
+
+const NAMA_PERAN = { legal: 'Legal', finance: 'Finance', direksi: 'Direksi' };
+
+/** Penyetuju yang ditugaskan per tahap, penugasan oleh Legal, dan pernyataan konflik kepentingan. */
+function Penyetuju({ k, selesai }) {
+  const saya = useSaya();
+  const [f, setF] = useState({ tahap: 'finance', pengguna_id: '' });
+  const [galat, setGalat] = useState('');
+  const [proses, setProses] = useState(false);
+  const bisaTugaskan = k.calon_penyetuju.length > 0;
+  const bisaKonflik = ['legal', 'finance', 'direksi'].includes(saya.peran) && !k.konflik_saya && !['arsip', 'berakhir', 'diputus', 'dibatalkan', 'ditolak'].includes(k.status);
+  if (!bisaTugaskan && !k.penugasan.length && !bisaKonflik && !k.konflik_saya) return null;
+  const jalan = async (fn) => { setProses(true); setGalat(''); try { await fn(); selesai(); } catch (err) { setGalat(err.message); } finally { setProses(false); } };
+  const calon = k.calon_penyetuju.filter((c) => c.peran === f.tahap);
+  return (
+    <section className="kartu tumpuk" aria-labelledby="h-penyetuju">
+      <h2 id="h-penyetuju">Penyetuju ditugaskan</h2>
+      {galat && <p className="galat" role="alert">{galat}</p>}
+      {k.konflik_saya && <p className="lencana oranye" role="status">Anda menyatakan konflik kepentingan pada kontrak ini.</p>}
+      {k.penugasan.length === 0
+        ? <p className="sub" style={{ margin: 0 }}>Belum ada penugasan: semua pemegang peran pada tahap berjalan dapat memutuskan.</p>
+        : (
+          <ul style={{ margin: 0, paddingLeft: 18 }}>
+            {k.penugasan.map((g) => (
+              <li key={g.id}>{NAMA_PERAN[g.tahap]}: <strong>{g.pengguna_nama}</strong>
+                {bisaTugaskan && <> <button className="btn kecil" disabled={proses} onClick={() => jalan(() => kirim('DELETE', `/penugasan/${g.id}`))}>Cabut</button></>}
+              </li>
+            ))}
+          </ul>
+        )}
+      {bisaTugaskan && (
+        <form className="kelompok" onSubmit={(e) => { e.preventDefault(); jalan(() => kirim('POST', `/kontrak/${k.id}/penugasan`, { tahap: f.tahap, pengguna_id: Number(f.pengguna_id) }).then(() => setF({ ...f, pengguna_id: '' }))); }}>
+          <label>Tahap
+            <select value={f.tahap} onChange={(e) => setF({ tahap: e.target.value, pengguna_id: '' })}>
+              {Object.entries(NAMA_PERAN).map(([v, n]) => <option key={v} value={v}>{n}</option>)}
+            </select></label>
+          <label>Penyetuju
+            <select value={f.pengguna_id} onChange={(e) => setF({ ...f, pengguna_id: e.target.value })} required>
+              <option value="">Pilih…</option>
+              {calon.map((c) => <option key={c.id} value={c.id}>{c.nama}</option>)}
+            </select></label>
+          <div><button className="btn" disabled={proses || !f.pengguna_id}>Tugaskan</button></div>
+        </form>
+      )}
+      {bisaKonflik && (
+        <div><button className="btn kecil" disabled={proses} onClick={() => { const c = prompt('Jelaskan konflik kepentingan Anda atas kontrak ini (tercatat, Legal diberi tahu):'); if (c && c.trim()) jalan(() => kirim('POST', `/kontrak/${k.id}/konflik`, { catatan: c.trim() })); }}>Nyatakan konflik kepentingan</button></div>
       )}
     </section>
   );
@@ -228,12 +354,18 @@ export default function Detail({ id }) {
             <section className="kartu"><h2>Alur status</h2><Alur k={k} />{k.progres_masa !== null && <><h2 style={{ margin: '22px 0 0' }}>Masa kontrak</h2><Masa k={k} /></>}</section>
             <section className="kartu"><h2>Informasi</h2><Info k={k} /></section>
             <Dokumen k={k} selesai={s.muatUlang} />
+            <UnggahBerkas k={k} selesai={s.muatUlang} />
+            <BandingVersi k={k} />
+            <Penandatanganan k={k} selesai={s.muatUlang} />
+            <KlausulSkor k={k} selesai={s.muatUlang} />
 
             <div className="dua" style={{ marginBottom: 0 }}>
               <section className="kartu"><h2 style={{ marginBottom: 14 }}>Progres status</h2><UbahStatus k={k} selesai={s.muatUlang} /></section>
-              {k.bisa_perpanjang && <section className="kartu"><h2 style={{ marginBottom: 14 }}>Perpanjangan</h2><Perpanjang k={k} selesai={s.muatUlang} /></section>}
+              {k.bisa_perpanjang && !k.usulan_perpanjangan.some((x) => x.status === 'menunggu') && <section className="kartu"><h2 style={{ marginBottom: 14 }}>Perpanjangan</h2><Perpanjang k={k} selesai={s.muatUlang} /></section>}
             </div>
 
+            <Usulan k={k} selesai={s.muatUlang} />
+            <Penyetuju k={k} selesai={s.muatUlang} />
             <Persetujuan k={k} />
 
             <section className="kartu">

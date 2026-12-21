@@ -2,7 +2,7 @@ import { bukaDb } from './db.js';
 import { siapkan } from './siapkan.js';
 import { buatApp } from './app.js';
 import { buatPengirimEmail } from './email.js';
-import { jalankanJobBerakhir, jalankanReminder } from './jobs.js';
+import { jalankanJobBerakhir, jalankanReminder, jalankanEskalasiSla, jalankanKedaluwarsa } from './jobs.js';
 
 const db = bukaDb();
 await siapkan(db);
@@ -12,7 +12,9 @@ const job = async () => {
   try {
     const n = await jalankanJobBerakhir(db);
     const r = await jalankanReminder(db, { kirimEmail });
-    if (n || r.notifikasi_baru) console.log(`Job: ${n} kontrak berakhir, ${r.notifikasi_baru} notifikasi baru.`);
+    const kedaluwarsa = await jalankanKedaluwarsa(db);
+    const eskalasi = await jalankanEskalasiSla(db);
+    if (n || r.notifikasi_baru || kedaluwarsa || eskalasi) console.log(`Job: ${n} kontrak berakhir, ${r.notifikasi_baru} notifikasi baru, ${kedaluwarsa} persetujuan kedaluwarsa, ${eskalasi} eskalasi SLA.`);
   } catch (e) { console.error('job gagal:', e.message); }
 };
 await job();
