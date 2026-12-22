@@ -277,6 +277,55 @@ function Entitas() {
   );
 }
 
+function Klausul({ ubah: bisaUbah }) {
+  const s = useData(() => get('/klausul'), []);
+  const a = useAksi();
+  const [f, setF] = useState({ kode: '', judul: '', teks_standar: '', wajib: false, bobot: 5 });
+  const [ed, setEd] = useState(null);
+  const tambah = async (e) => {
+    e.preventDefault();
+    if (await a.jalan(() => kirim('POST', '/klausul', { ...f, bobot: Number(f.bobot) }), 'Klausul ditambahkan.')) { setF({ kode: '', judul: '', teks_standar: '', wajib: false, bobot: 5 }); s.muatUlang(); }
+  };
+  const aktifkan = async (c) => { if (await a.jalan(() => kirim('PATCH', `/klausul/${c.id}`, { aktif: !c.aktif }), c.aktif ? 'Klausul dinonaktifkan.' : 'Klausul diaktifkan.')) s.muatUlang(); };
+  return (
+    <section className="kartu tumpuk" aria-labelledby="h-klausul-master">
+      <div><h2 id="h-klausul-master">Klausul standar</h2><p style={{ margin: '4px 0 0', color: 'var(--muted)' }}>Register klausul untuk penilaian kontrak. Klausul wajib yang belum dinilai atau menyimpang menaikkan skor risiko sesuai bobot (1–10; wajib dihitung dua kali lipat). Kode tidak bisa diubah.</p></div>
+      <Umpan a={a} /><Status s={s} />
+      {s.data && (s.data.length === 0 ? <p className="kosong">Belum ada klausul.</p> : (
+        <div className="tabel-bungkus"><table>
+          <thead><tr><th>Kode</th><th>Judul</th><th>Wajib</th><th>Bobot</th><th>Status</th>{bisaUbah && <th><span className="sr">Aksi</span></th>}</tr></thead>
+          <tbody>{s.data.map((c) => (
+            <tr key={c.id} style={c.aktif ? undefined : { opacity: 0.6 }}>
+              <td><strong>{c.kode}</strong></td><td>{c.judul}<div className="sub" style={{ whiteSpace: 'pre-wrap' }}>{c.teks_standar.length > 140 ? `${c.teks_standar.slice(0, 140)}…` : c.teks_standar}</div></td>
+              <td>{c.wajib ? 'Ya' : 'Tidak'}</td><td>{c.bobot}</td>
+              <td>{c.aktif ? <span className="lencana hijau">Aktif</span> : <span className="lencana netral">Nonaktif</span>}</td>
+              {bisaUbah && <td><div className="baris">
+                <button className="btn kecil" disabled={a.proses} onClick={() => setEd(c)}>Ubah</button>
+                <button className="btn kecil" disabled={a.proses} onClick={() => aktifkan(c)}>{c.aktif ? 'Nonaktifkan' : 'Aktifkan'}</button>
+              </div></td>}
+            </tr>))}</tbody></table></div>
+      ))}
+      {bisaUbah && ed && <FormIsian key={ed.id} judul={`Ubah klausul ${ed.kode}`} onTutup={() => setEd(null)}
+        onKirim={(v) => kirim('PATCH', `/klausul/${ed.id}`, { judul: v.judul.trim(), teks_standar: v.teks_standar.trim(), wajib: v.wajib === 'ya', bobot: Number(v.bobot) }).then(() => s.muatUlang())}
+        kolom={[{ n: 'judul', label: 'Judul', nilai: ed.judul, wajib: true, maks: 150 }, { n: 'bobot', label: 'Bobot (1–10)', tipe: 'number', min: 1, max: 10, nilai: String(ed.bobot), wajib: true },
+          { n: 'wajib', label: 'Klausul wajib', opsi: [['tidak', 'Tidak'], ['ya', 'Ya']], nilai: ed.wajib ? 'ya' : 'tidak' }, { n: 'teks_standar', label: 'Teks standar', area: true, nilai: ed.teks_standar, wajib: true, maks: 5000 }]} />}
+      {bisaUbah && (
+        <form className="form" onSubmit={tambah}>
+          <h3>Tambah klausul</h3>
+          <div className="kelompok">
+            <label>Kode<small>Contoh: TT-1, GOV-LAW</small><input value={f.kode} onChange={(e) => setF({ ...f, kode: e.target.value.toUpperCase() })} required maxLength={30} /></label>
+            <label>Judul<input value={f.judul} onChange={(e) => setF({ ...f, judul: e.target.value })} required maxLength={150} /></label>
+            <label>Bobot (1–10)<input type="number" min="1" max="10" value={f.bobot} onChange={(e) => setF({ ...f, bobot: e.target.value })} required /></label>
+            <label><span>Klausul wajib</span><select value={f.wajib ? 'ya' : 'tidak'} onChange={(e) => setF({ ...f, wajib: e.target.value === 'ya' })}><option value="tidak">Tidak</option><option value="ya">Ya</option></select></label>
+            <label className="lebar">Teks standar<textarea rows={4} value={f.teks_standar} onChange={(e) => setF({ ...f, teks_standar: e.target.value })} required maxLength={5000} /></label>
+          </div>
+          <div><button className="btn utama" disabled={a.proses}><Ikon n="tambah" />Tambah klausul</button></div>
+        </form>
+      )}
+    </section>
+  );
+}
+
 export default function Pengaturan() {
   const saya = useSaya();
   return (
@@ -288,6 +337,7 @@ export default function Pengaturan() {
         {bisa(saya, 'kelola_master_bisnis') && <Ambang />}
         {bisa(saya, 'kelola_master_bisnis') && <AturanReminder />}
         {bisa(saya, 'lihat_kewenangan') && <Kewenangan ubah={bisa(saya, 'kelola_kewenangan')} />}
+        {bisa(saya, 'lihat_kewenangan') && <Klausul ubah={bisa(saya, 'kelola_klausul')} />}
         {bisa(saya, 'kelola_hari_libur') && <HariLibur />}
       </div>
     </>
