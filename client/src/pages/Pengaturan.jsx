@@ -237,6 +237,46 @@ function Kewenangan({ ubah }) {
   );
 }
 
+function Entitas() {
+  const s = useData(() => get('/entitas'), []);
+  const a = useAksi();
+  const [f, setF] = useState({ kode: '', nama: '' });
+  const [ed, setEd] = useState(null);
+  const tambah = async (e) => {
+    e.preventDefault();
+    if (await a.jalan(() => kirim('POST', '/entitas', f), 'Entitas ditambahkan.')) { setF({ kode: '', nama: '' }); s.muatUlang(); }
+  };
+  const ubah = async (x, body, ok) => { if (await a.jalan(() => kirim('PATCH', `/entitas/${x.id}`, body), ok)) s.muatUlang(); };
+  return (
+    <section className="kartu tumpuk" aria-labelledby="h-entitas">
+      <div><h2 id="h-entitas">Entitas</h2><p style={{ margin: '4px 0 0', color: 'var(--muted)' }}>Entitas pemilik kontrak. Kode menjadi awalan nomor registrasi dan tidak bisa diubah. Entitas nonaktif tidak muncul di pilihan baru.</p></div>
+      <Umpan a={a} /><Status s={s} />
+      {s.data && (
+        <div className="tabel-bungkus"><table>
+          <thead><tr><th>Kode</th><th>Nama</th><th>Status</th><th><span className="sr">Aksi</span></th></tr></thead>
+          <tbody>{s.data.map((x) => (
+            <tr key={x.id} style={x.aktif ? undefined : { opacity: 0.6 }}>
+              <td><strong>{x.kode}</strong></td><td>{x.nama}</td>
+              <td>{x.aktif ? <span className="lencana hijau">Aktif</span> : <span className="lencana netral">Nonaktif</span>}</td>
+              <td><div className="baris">
+                <button className="btn kecil" disabled={a.proses} onClick={() => setEd(x)}>Ubah nama</button>
+                <button className="btn kecil" disabled={a.proses} onClick={() => ubah(x, { aktif: !x.aktif }, x.aktif ? 'Entitas dinonaktifkan.' : 'Entitas diaktifkan.')}>{x.aktif ? 'Nonaktifkan' : 'Aktifkan'}</button>
+              </div></td>
+            </tr>))}</tbody></table></div>
+      )}
+      {ed && <FormIsian key={ed.id} judul={`Ubah nama entitas ${ed.kode}`} onTutup={() => setEd(null)} onKirim={(v) => kirim('PATCH', `/entitas/${ed.id}`, { nama: v.nama.trim() }).then(() => s.muatUlang())} kolom={[{ n: 'nama', label: 'Nama entitas', nilai: ed.nama, wajib: true, maks: 150 }]} />}
+      <form className="form" onSubmit={tambah}>
+        <h3>Tambah entitas</h3>
+        <div className="kelompok">
+          <label>Kode<small>2–10 karakter, huruf besar/angka. Tidak bisa diubah.</small><input value={f.kode} onChange={(e) => setF({ ...f, kode: e.target.value.toUpperCase() })} required maxLength={10} /></label>
+          <label>Nama<input value={f.nama} onChange={(e) => setF({ ...f, nama: e.target.value })} required maxLength={150} /></label>
+        </div>
+        <div><button className="btn utama" disabled={a.proses}><Ikon n="tambah" />Tambah entitas</button></div>
+      </form>
+    </section>
+  );
+}
+
 export default function Pengaturan() {
   const saya = useSaya();
   return (
@@ -244,6 +284,7 @@ export default function Pengaturan() {
       <div className="kepala"><div><h1>Pengaturan</h1><p>Sesuai peran Anda: {saya.peran_label}.</p></div></div>
       <div className="tumpuk">
         {bisa(saya, 'kelola_divisi') && <Divisi />}
+        {bisa(saya, 'kelola_master_bisnis') && <Entitas />}
         {bisa(saya, 'kelola_master_bisnis') && <Ambang />}
         {bisa(saya, 'kelola_master_bisnis') && <AturanReminder />}
         {bisa(saya, 'lihat_kewenangan') && <Kewenangan ubah={bisa(saya, 'kelola_kewenangan')} />}
