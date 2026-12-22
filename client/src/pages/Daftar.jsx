@@ -139,7 +139,7 @@ export default function Daftar({ rute }) {
                   <tr key={k.id}>
                     <td>
                       <a className="judul" href={`#/kontrak/${k.id}`}>{k.judul}</a>
-                      <div className="sub">{k.jenis_dokumen} · {k.counterparty_nama}{k.nomor_kontrak ? ` · ${k.nomor_kontrak}` : ''}</div>
+                      <div className="sub">{k.jenis_dokumen} · {k.counterparty_nama}{k.nomor_registrasi ? ` · ${k.nomor_registrasi}` : ''}{k.nomor_kontrak ? ` · ${k.nomor_kontrak}` : ''}</div>
                       <Tanda k={k} />
                     </td>
                     <td>{k.divisi_nama}<div className="sub">{k.pic_nama}</div></td>

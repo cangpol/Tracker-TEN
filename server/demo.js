@@ -2,6 +2,7 @@
 import { randomBytes } from 'node:crypto';
 import { hariIni, tambahHari } from './logika.js';
 import { hashSandi } from './sandi.js';
+import { beriNomorRegistrasi } from './entitas.js';
 
 // [nama, email, peran, kode divisi, level (label kartu), ringkasan]
 export const AKUN = [
@@ -81,6 +82,7 @@ export async function isiDemo(t) {
       VALUES ($1,$2,$3,'Data contoh fiktif untuk demonstrasi.',$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15, (SELECT id FROM entitas ORDER BY id LIMIT 1)) RETURNING id`,
     [bernomor ? `DEMO/${String(no).padStart(3, '0')}/2026` : null, judul, jenis, cp, divisi[kd], pic, mulai, mulai, berakhir, otomatis, notice, status, risiko, nilai, jk]);
     await t.jalankan("INSERT INTO riwayat_status (kontrak_id, status_lama, status_baru, catatan) VALUES ($1,NULL,$2,'Data contoh')", [k.id, status]);
+    if (status !== 'draft') await beriNomorRegistrasi(t, { id: k.id, jenis_dokumen: jenis, entitas_id: null }); // sama dengan aturan aplikasi: terbit saat lewat draft
     if (!BELUM_ADA_DRAFT.has(judul)) {
       await t.jalankan("INSERT INTO dokumen (kontrak_id, kategori, nama, lokasi, versi) VALUES ($1,'draft','Draf kontrak v1','https://drive.google.com/contoh-fiktif/draf',1)", [k.id]);
     } else {

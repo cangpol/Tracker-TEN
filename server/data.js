@@ -70,7 +70,7 @@ export function filterKontrak(daftar, query) {
   const { q = '', status = '', divisi_id = '', tingkat = '', jenis = '', rentang = '', perlu = '' } = query;
   const kata = String(q).toLowerCase();
   return daftar.filter((k) =>
-    (!kata || [k.judul, k.nomor_kontrak, k.counterparty_nama].some((v) => String(v ?? '').toLowerCase().includes(kata))) &&
+    (!kata || [k.judul, k.nomor_kontrak, k.nomor_registrasi, k.counterparty_nama].some((v) => String(v ?? '').toLowerCase().includes(kata))) &&
     (!status || k.status === status) &&
     (!divisi_id || k.divisi_id === Number(divisi_id)) &&
     (!tingkat || k.tingkat === tingkat) &&

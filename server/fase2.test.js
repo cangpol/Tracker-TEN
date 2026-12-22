@@ -33,6 +33,8 @@ test('nomor registrasi: terbit sekali saat diajukan ke Legal, format ENTITAS/JEN
   await T(legal, b, 'review_legal');
   const nomorB = (await detail(legal, b)).nomor_registrasi;
   assert.equal(Number(nomorB.split('/')[3]), Number(nomorA.split('/')[3]) + 1);
+  const cari = (await legal('GET', `/kontrak?q=${encodeURIComponent(nomorB)}`)).data;
+  assert.ok(cari.data.some((k) => k.nomor_registrasi === nomorB), 'pencarian menemukan nomor registrasi');
   // kembali ke draft lalu diajukan lagi: nomor tetap
   await T(legal2, a, 'draft'); await T(legal, a, 'review_legal');
   assert.equal((await detail(legal, a)).nomor_registrasi, nomorA);
