@@ -1,4 +1,5 @@
 import { createContext, useContext, useEffect, useState } from 'react';
+import { kirim } from './api.js';
 
 /** Profil pengguna login (peran + izin). Hanya untuk menyembunyikan aksi; server tetap memeriksa. */
 export const SayaCtx = createContext(null);
@@ -155,5 +156,23 @@ export function FormIsian({ judul, kolom, tombol = 'Simpan', onKirim, onTutup })
       </div>
       <div className="baris"><button className="btn utama" disabled={proses}>{proses ? 'Menyimpan…' : tombol}</button><button type="button" className="btn" onClick={onTutup}>Batal</button></div>
     </form>
+  );
+}
+
+/** Verifikasi ulang MFA (step-up) sebelum aksi persetujuan. */
+export function VerifikasiMfa({ onSelesai, onGalat }) {
+  const [kode, setKode] = useState('');
+  const [proses, setProses] = useState(false);
+  const cek = async () => {
+    setProses(true);
+    try { await kirim('POST', '/auth/mfa/verifikasi', { kode }); setKode(''); onSelesai(); }
+    catch (err) { onGalat(err.message); } finally { setProses(false); }
+  };
+  return (
+    <div className="tumpuk">
+      <label>Kode MFA (verifikasi ulang untuk aksi sensitif)
+        <input value={kode} onChange={(e) => setKode(e.target.value)} inputMode="numeric" maxLength={7} autoComplete="one-time-code" /></label>
+      <div><button type="button" className="btn" disabled={proses || !kode} onClick={cek}>Verifikasi</button></div>
+    </div>
   );
 }

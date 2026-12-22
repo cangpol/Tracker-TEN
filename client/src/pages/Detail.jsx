@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { get, kirim } from '../api.js';
 import { Pelaksanaan } from './Fase3.jsx';
 import { UnggahBerkas, BandingVersi, Penandatanganan, KlausulSkor } from './Fase2.jsx';
-import { FormIsian, useSaya, Ikon, Tingkat, StatusLencana, StatusSla, Tanda, Status, useData, tanggal, waktu, sisaTeks, uang, STATUS_LABEL, KATEGORI_LABEL, TAHAP_LABEL, JENIS_KONTRAK_LABEL } from '../ui.jsx';
+import { FormIsian, VerifikasiMfa, useSaya, Ikon, Tingkat, StatusLencana, StatusSla, Tanda, Status, useData, tanggal, waktu, sisaTeks, uang, STATUS_LABEL, KATEGORI_LABEL, TAHAP_LABEL, JENIS_KONTRAK_LABEL } from '../ui.jsx';
 
 const TAHAP_PERSETUJUAN = ['review_legal', 'review_finance', 'persetujuan_direksi'];
 const BERISIKO = ['diputus', 'dibatalkan', 'ditolak', 'arsip'];
@@ -65,24 +65,6 @@ function Info({ k }) {
       <div style={{ gridColumn: '1 / -1' }}><dt>Ruang lingkup</dt><dd style={{ whiteSpace: 'pre-wrap' }}>{k.ruang_lingkup || '—'}</dd></div>
       {k.catatan && <div style={{ gridColumn: '1 / -1' }}><dt>Catatan</dt><dd style={{ whiteSpace: 'pre-wrap' }}>{k.catatan}</dd></div>}
     </dl>
-  );
-}
-
-/** Verifikasi ulang MFA (step-up) sebelum aksi persetujuan. */
-function VerifikasiMfa({ onSelesai, onGalat }) {
-  const [kode, setKode] = useState('');
-  const [proses, setProses] = useState(false);
-  const cek = async () => {
-    setProses(true);
-    try { await kirim('POST', '/auth/mfa/verifikasi', { kode }); setKode(''); onSelesai(); }
-    catch (err) { onGalat(err.message); } finally { setProses(false); }
-  };
-  return (
-    <div className="tumpuk">
-      <label>Kode MFA (verifikasi ulang untuk aksi persetujuan)
-        <input value={kode} onChange={(e) => setKode(e.target.value)} inputMode="numeric" maxLength={7} autoComplete="one-time-code" /></label>
-      <div><button type="button" className="btn" disabled={proses || !kode} onClick={cek}>Verifikasi</button></div>
-    </div>
   );
 }
 

@@ -26,6 +26,7 @@ const IZIN = {
   kelola_hari_libur: ['legal'], // peran partnership menyusul di S2
   catat_penandatanganan: ['legal'],
   kelola_counterparty: ['legal'],
+  kelola_kebijakan_dd: ['direksi'], // gerbang kepatuhan: Legal tidak boleh mematikan kontrolnya sendiri
   kelola_klausul: ['legal'],
   lihat_laporan: ['legal', 'finance', 'direksi'],
   impor_kontrak: ['legal'],

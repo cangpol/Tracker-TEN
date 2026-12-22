@@ -216,3 +216,25 @@ test('klausul, skor risiko, legal hold, dan PDP', async () => {
   const log = (await u.db.q("SELECT ringkasan FROM audit_log WHERE aksi IN ('hak_subjek_dicatat','insiden_dicatat')")).map((r) => r.ringkasan).join('|');
   assert.ok(!/Subjek Fiktif|insiden fiktif/.test(log), 'data pribadi tidak masuk log');
 });
+
+test('kebijakan due diligence: dibaca Legal, diubah Direksi saja, tervalidasi, dan efektif ke gerbang', async () => {
+  const awal = (await legal('GET', '/due-diligence/kebijakan')).data;
+  assert.equal(typeof awal.wajib, 'boolean'); assert.ok(awal.jenis_tersedia.includes('kyc'));
+  assert.equal((await legal('PATCH', '/due-diligence/kebijakan', { wajib: false })).status, 403, 'Legal tidak boleh mematikan gerbangnya sendiri');
+  assert.equal((await pic('GET', '/due-diligence/kebijakan')).status, 403);
+  assert.equal((await dir('PATCH', '/due-diligence/kebijakan', { jenis_wajib: ['ngawur'] })).status, 400);
+  assert.equal((await dir('PATCH', '/due-diligence/kebijakan', { wajib: true, jenis_wajib: [] })).status, 400, 'wajib tanpa jenis ditolak');
+  try {
+    assert.equal((await dir('PATCH', '/due-diligence/kebijakan', { wajib: true, jenis_wajib: ['pep', 'kyc'] })).status, 200);
+    assert.deepEqual((await legal('GET', '/due-diligence/kebijakan')).data.jenis_wajib, ['kyc', 'pep']);
+    const id = await draft({ counterparty_nama: 'Mitra Uji Kebijakan' });
+    await T(legal, id, 'review_legal');
+    const tahan = await T(legal2, id, 'menunggu_ttd');
+    assert.equal(tahan.status, 409, 'gerbang aktif: KYC dan PEP belum lolos');
+    assert.match(tahan.data.pesan, /kyc \(belum\), pep \(belum\)/);
+    assert.equal((await dir('PATCH', '/due-diligence/kebijakan', { wajib: false })).status, 200);
+    assert.equal((await T(legal2, id, 'menunggu_ttd')).status, 200, 'gerbang mati: lolos');
+    const log = (await u.db.q("SELECT ringkasan FROM audit_log WHERE aksi = 'kebijakan_dd_diubah' ORDER BY id")).map((r) => r.ringkasan);
+    assert.ok(log.length >= 2 && /wajib 0->1/.test(log[0]), 'perubahan tercatat dengan nilai lama dan baru');
+  } finally { await setel('wajib_due_diligence', '0'); }
+});

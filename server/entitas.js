@@ -1,6 +1,7 @@
 // Multi-entitas, nomor registrasi tunggal, profil counterparty, dan due diligence (KYC, sanksi, PEP, anti-suap, konflik kepentingan).
 import { tolak, tanggalSah } from './umum.js';
 import { hariIni, selisihHari } from './logika.js';
+import { stepUp } from './mfa.js';
 
 const KODE_JENIS = { MoU: 'MOU', PKS: 'PKS', NDA: 'NDA', SPK: 'SPK', kontrak_vendor: 'KVD' };
 const JENIS_CP = ['sekolah', 'institusi', 'vendor', 'klien', 'pemerintah'];
@@ -91,6 +92,33 @@ export function pasangEntitas(api, { db, catat, izin }) {
       await db.jalankan('UPDATE entitas SET nama = $1, aktif = $2 WHERE id = $3', [nama, aktif, e.id]);
       await catat(req, 'entitas_diubah', 'entitas', e.id, aktif ? 'aktif' : 'nonaktif');
       res.json({ id: e.id, kode: e.kode, nama, aktif });
+    } catch (e) { next(e); }
+  });
+
+  // ---------- Kebijakan due diligence: dibaca Legal/Finance/Direksi, diubah Direksi saja (dengan MFA segar) ----------
+  const bacaKebijakan = async () => ({
+    wajib: (await setelan(db, 'wajib_due_diligence')) === '1',
+    jenis_wajib: (await setelan(db, 'due_diligence_jenis_wajib')).split(',').map((x) => x.trim()).filter((x) => JENIS_DD.includes(x)),
+    jenis_tersedia: JENIS_DD,
+  });
+  api.get('/due-diligence/kebijakan', izin('lihat_kewenangan'), async (_req, res, next) => { try { res.json(await bacaKebijakan()); } catch (e) { next(e); } });
+  api.patch('/due-diligence/kebijakan', izin('kelola_kebijakan_dd'), async (req, res, next) => {
+    try {
+      stepUp(req);
+      const lama = await bacaKebijakan(); const b = req.body ?? {};
+      const wajib = b.wajib === undefined ? lama.wajib : !!b.wajib;
+      let jenis = lama.jenis_wajib;
+      if (b.jenis_wajib !== undefined) {
+        if (!Array.isArray(b.jenis_wajib) || b.jenis_wajib.some((j) => !JENIS_DD.includes(j))) tolak('Jenis pemeriksaan tidak valid.');
+        jenis = JENIS_DD.filter((j) => b.jenis_wajib.includes(j));
+      }
+      if (wajib && !jenis.length) tolak('Pilih minimal satu pemeriksaan wajib, atau matikan kewajiban due diligence.');
+      await db.tx(async (t) => {
+        await t.jalankan("UPDATE pengaturan SET nilai = $1 WHERE kunci = 'wajib_due_diligence'", [wajib ? '1' : '0']);
+        await t.jalankan("UPDATE pengaturan SET nilai = $1 WHERE kunci = 'due_diligence_jenis_wajib'", [jenis.join(',')]);
+        await catat(req, 'kebijakan_dd_diubah', 'pengaturan', null, `wajib ${lama.wajib ? 1 : 0}->${wajib ? 1 : 0}; jenis ${lama.jenis_wajib.join(',')} -> ${jenis.join(',')}`, t);
+      });
+      res.json({ wajib, jenis_wajib: jenis, jenis_tersedia: JENIS_DD });
     } catch (e) { next(e); }
   });
 

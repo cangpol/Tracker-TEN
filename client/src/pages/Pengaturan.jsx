@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { get, kirim } from '../api.js';
-import { FormIsian, Ikon, Status, useData, useSaya, bisa, tanggal } from '../ui.jsx';
+import { FormIsian, VerifikasiMfa, Ikon, Status, useData, useSaya, bisa, tanggal } from '../ui.jsx';
 
 const PENERIMA = { pic: 'PIC divisi', legal: 'Legal', direksi: 'Direksi' };
 const ACUAN = { berakhir: 'Tanggal berakhir', notice: 'Batas notice' };
@@ -386,6 +386,43 @@ function DueDiligence() {
   );
 }
 
+function KebijakanDD({ ubah: bisaUbah }) {
+  const s = useData(() => get('/due-diligence/kebijakan'), []);
+  const [f, setF] = useState(null);
+  const [galat, setGalat] = useState(''); const [pesan, setPesan] = useState(''); const [proses, setProses] = useState(false); const [perluMfa, setPerluMfa] = useState(false);
+  const k = s.data;
+  const mulai = () => { setF({ wajib: k.wajib, jenis_wajib: k.jenis_wajib }); setPesan(''); setGalat(''); };
+  const simpan = async () => {
+    setProses(true); setGalat(''); setPesan('');
+    try { await kirim('PATCH', '/due-diligence/kebijakan', f); setF(null); setPesan('Kebijakan diperbarui.'); s.muatUlang(); }
+    catch (e) { if (e.kode === 'perlu_mfa_ulang') setPerluMfa(true); setGalat(e.message); } finally { setProses(false); }
+  };
+  const alih = (j) => setF({ ...f, jenis_wajib: f.jenis_wajib.includes(j) ? f.jenis_wajib.filter((x) => x !== j) : [...f.jenis_wajib, j] });
+  return (
+    <section className="kartu tumpuk" aria-labelledby="h-kebdd">
+      <div><h2 id="h-kebdd">Kebijakan due diligence</h2><p style={{ margin: '4px 0 0', color: 'var(--muted)' }}>Menentukan apakah kontrak boleh maju dari Review Legal dan pemeriksaan apa yang wajib lolos. Hanya Direksi yang dapat mengubahnya, dengan verifikasi MFA, dan setiap perubahan tercatat di audit log.</p></div>
+      <Status s={s} />
+      {galat && <p className="galat" role="alert">{galat}</p>}{pesan && <p className="lencana hijau" role="status">{pesan}</p>}
+      {perluMfa && <VerifikasiMfa onSelesai={() => { setPerluMfa(false); setGalat(''); }} onGalat={setGalat} />}
+      {k && !f && (<>
+        <p>Gerbang due diligence: {k.wajib ? <span className="lencana hijau">Aktif</span> : <span className="lencana merah">Mati</span>}</p>
+        <p>Pemeriksaan wajib: <strong>{k.jenis_wajib.length ? k.jenis_wajib.map((j) => JENIS_DD_LABEL[j]).join(', ') : '—'}</strong></p>
+        {bisaUbah && <div><button className="btn" onClick={mulai}>Ubah kebijakan</button></div>}
+      </>)}
+      {k && f && (
+        <form className="form" onSubmit={(e) => { e.preventDefault(); simpan(); }}>
+          <label><span><input type="checkbox" checked={f.wajib} onChange={(e) => setF({ ...f, wajib: e.target.checked })} /> Wajibkan due diligence sebelum kontrak maju dari Review Legal</span></label>
+          <fieldset disabled={!f.wajib} style={{ border: 0, padding: 0, margin: 0 }}>
+            <legend style={{ fontWeight: 600 }}>Pemeriksaan wajib lolos</legend>
+            {k.jenis_tersedia.map((j) => <label key={j}><span><input type="checkbox" checked={f.jenis_wajib.includes(j)} onChange={() => alih(j)} /> {JENIS_DD_LABEL[j]}</span></label>)}
+          </fieldset>
+          <div className="baris"><button className="btn utama" disabled={proses}>{proses ? 'Menyimpan…' : 'Simpan kebijakan'}</button><button type="button" className="btn" onClick={() => setF(null)}>Batal</button></div>
+        </form>
+      )}
+    </section>
+  );
+}
+
 export default function Pengaturan() {
   const saya = useSaya();
   return (
@@ -399,6 +436,7 @@ export default function Pengaturan() {
         {bisa(saya, 'lihat_kewenangan') && <Kewenangan ubah={bisa(saya, 'kelola_kewenangan')} />}
         {bisa(saya, 'lihat_kewenangan') && <Klausul ubah={bisa(saya, 'kelola_klausul')} />}
         {bisa(saya, 'kelola_counterparty') && <DueDiligence />}
+        {bisa(saya, 'lihat_kewenangan') && <KebijakanDD ubah={bisa(saya, 'kelola_kebijakan_dd')} />}
         {bisa(saya, 'kelola_hari_libur') && <HariLibur />}
       </div>
     </>
