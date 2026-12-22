@@ -1,0 +1,90 @@
+# ==============================================================================
+# VPS: Partnership TEN, proyek Compose "partnership-ten".
+#
+# Caddy (HTTPS) berjalan di stack bersama dari cangpol/Website-Baru
+# (/opt/upitra/Website-Baru/deploy/infra.yml) dan harus hidup lebih dulu: stack itu
+# membuat jaringan upitra_web. Caddy meneruskan PARTNERSHIPS_DOMAIN ke partnership-web:3001.
+#
+# Aplikasi ini punya PostgreSQL sendiri di jaringan privat, terpisah dari situs lain.
+# Tidak ada port yang dibuka di host. Langkah pemasangan: README.md di folder ini.
+#
+# JANGAN jalankan "docker compose down -v": database ikut terhapus.
+# ==============================================================================
+
+name: partnership-ten
+
+x-logging: &logging
+  driver: json-file
+  options:
+    max-size: "20m"
+    max-file: "5"
+
+networks:
+  web:
+    external: true
+    name: upitra_web
+  # Khusus PostgreSQL: tanpa internet, tidak terjangkau dari stack lain.
+  db:
+    internal: true
+
+volumes:
+  pgdata:
+
+services:
+  partnership-db:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    shm_size: 128mb
+    environment:
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?isi POSTGRES_PASSWORD di .env}
+      APP_DB_PASSWORD: ${APP_DB_PASSWORD:?isi APP_DB_PASSWORD di .env}
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+      - ./postgres-init:/docker-entrypoint-initdb.d:ro
+    networks: [db]
+    healthcheck:
+      # Lewat TCP: server sementara saat inisialisasi hanya mendengar di soket.
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U ten -d partnership_ten"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 20s
+    logging: *logging
+
+  # API + tampilan React. Migrasi database, admin pertama, dan job per jam
+  # (kontrak berakhir, pengingat, eskalasi) dijalankan oleh proses ini sendiri.
+  partnership-web:
+    build:
+      context: ..
+      dockerfile: deploy/Dockerfile
+    image: partnership-ten/web:latest
+    restart: unless-stopped
+    init: true
+    depends_on:
+      partnership-db:
+        condition: service_healthy
+    environment:
+      HOST: 0.0.0.0
+      PORT: "3001"
+      TRUST_PROXY: "1"
+      DATABASE_URL: postgresql://ten:${APP_DB_PASSWORD}@partnership-db:5432/partnership_ten
+      APP_URL: https://${PARTNERSHIPS_DOMAIN:-partnerships.raisokerjo.cloud}
+      SESSION_SECRET: ${SESSION_SECRET:?isi SESSION_SECRET di .env}
+      MFA_KEY: ${MFA_KEY:?isi MFA_KEY di .env}
+      BERKAS_KEY: ${BERKAS_KEY:?isi BERKAS_KEY di .env}
+      ADMIN_EMAIL: ${ADMIN_EMAIL:?isi ADMIN_EMAIL di .env}
+      SMTP_URL: ${SMTP_URL:-}
+      MAIL_FROM: ${MAIL_FROM:-}
+      CLAMD_HOST: ${CLAMD_HOST:-}
+      PINDAI_WAJIB: ${PINDAI_WAJIB:-0}
+    # web: Caddy + internet (SMTP). db: database.
+    networks: [web, db]
+    security_opt: ["no-new-privileges:true"]
+    cap_drop: [ALL]
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:3001/"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 20s
+    logging: *logging
