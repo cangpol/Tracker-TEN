@@ -3,7 +3,7 @@ import { get, kirim } from '../api.js';
 import { Status, useData, useSaya, bisa, JENIS_KONTRAK_LABEL } from '../ui.jsx';
 
 const KOSONG = {
-  judul: '', jenis_dokumen: 'MoU', counterparty_nama: '', divisi_id: '', pic_nama: '', nomor_kontrak: '', ruang_lingkup: '',
+  judul: '', jenis_dokumen: 'MoU', counterparty_nama: '', entitas_id: '', divisi_id: '', pic_nama: '', nomor_kontrak: '', ruang_lingkup: '',
   tanggal_ttd: '', tanggal_mulai: '', tanggal_berakhir: '', masa_pemberitahuan_hari: 0, perpanjangan_otomatis: false,
   tingkat_risiko: 'sedang', jenis_kontrak: 'non_finansial', nilai_kontrak: '', mata_uang: 'IDR', skema_pembayaran: '', catatan: '',
 };
@@ -24,13 +24,19 @@ export default function Form({ id }) {
     if (k) setV(Object.fromEntries(Object.keys(KOSONG).map((f) => [f, f === 'perpanjangan_otomatis' ? !!k[f] : f === 'counterparty_nama' ? k.counterparty_nama : (k[f] ?? '')])));
   }, [muat.data]);
 
+  // Kontrak baru: entitas pertama (induk) jadi bawaan. Setelah nomor registrasi terbit, entitas terkunci (server menolak perubahan).
+  useEffect(() => {
+    if (!id && master.data?.entitas?.length) setV((x) => (x.entitas_id ? x : { ...x, entitas_id: master.data.entitas[0].id }));
+  }, [id, master.data]);
+  const entitasTerkunci = !!muat.data?.nomor_registrasi;
+
   const set = (f) => (e) => setV({ ...v, [f]: e.target.type === 'checkbox' ? e.target.checked : e.target.value });
 
   const simpan = async (e) => {
     e.preventDefault();
     setProses(true); setGalat('');
     try {
-      const badan = { ...v, divisi_id: Number(v.divisi_id) };
+      const badan = { ...v, divisi_id: Number(v.divisi_id), entitas_id: Number(v.entitas_id) || undefined };
       if (!bisaNilai) for (const f of KOLOM_NILAI) delete badan[f];
       const hasil = await kirim(id ? 'PATCH' : 'POST', id ? `/kontrak/${id}` : '/kontrak', badan);
       location.hash = `#/kontrak/${hasil.id}`;
@@ -56,6 +62,13 @@ export default function Form({ id }) {
               <input list="daftar-cp" value={v.counterparty_nama} onChange={set('counterparty_nama')} required maxLength={200} />
               <datalist id="daftar-cp">{master.data.counterparty.map((n) => <option key={n} value={n} />)}</datalist>
             </label>
+            {master.data.entitas?.length > 0 && (
+              <label>Entitas pemilik<small>{entitasTerkunci ? `Terkunci: nomor registrasi ${muat.data.nomor_registrasi} sudah terbit.` : 'Menentukan awalan nomor registrasi (terbit saat diajukan ke Legal).'}</small>
+                <select value={v.entitas_id} onChange={set('entitas_id')} disabled={entitasTerkunci} required>
+                  {master.data.entitas.map((e) => <option key={e.id} value={e.id}>{e.kode} · {e.nama}</option>)}
+                </select>
+              </label>
+            )}
             <label>Kategori unit *<small>{kunciDivisi ? 'Pengajuan otomatis masuk ke unit akun Anda.' : 'Pilih unit pemilik kontrak ini (Tgn & Tlc, Upitra, atau Cristore).'}</small>
               <select value={v.divisi_id} onChange={set("divisi_id")} required disabled={kunciDivisi}>
                 <option value="">Pilih unit…</option>

@@ -48,7 +48,7 @@ function Masa({ k }) {
 
 function Info({ k }) {
   const baris = [
-    ['Jenis dokumen', k.jenis_dokumen], ['Nomor kontrak', k.nomor_kontrak || '—'], ['Counterparty', k.counterparty_nama],
+    ['Jenis dokumen', k.jenis_dokumen], ['Nomor registrasi', k.nomor_registrasi || 'belum terbit'], ['Entitas', k.entitas_kode || '—'], ['Nomor kontrak', k.nomor_kontrak || '—'], ['Counterparty', k.counterparty_nama],
     ['Divisi', k.divisi_nama], ['PIC', k.pic_nama], ['Tingkat risiko', k.tingkat_risiko],
     ['Tanggal TTD', tanggal(k.tanggal_ttd)], ['Tanggal mulai', tanggal(k.tanggal_mulai)], ['Tanggal berakhir', tanggal(k.tanggal_berakhir)],
     ['Masa pemberitahuan', `${k.masa_pemberitahuan_hari} hari`],
