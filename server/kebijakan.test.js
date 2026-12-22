@@ -70,3 +70,19 @@ test('konfigurasi lingkungan: hanya Admin Sistem, hanya status (tanpa nilai raha
     const v = process.env[k]; if (v && v.length > 6) assert.ok(!teks.includes(v), `${k} tidak boleh bocor`);
   }
 });
+
+test('target SLA: hanya Legal, validasi, tahap tak dikenal ditolak, audit nilai lama-baru', async () => {
+  for (const k of [fin, dir, pic]) assert.equal((await k('GET', '/sla-target')).status, 403);
+  const awal = (await legal('GET', '/sla-target')).data;
+  assert.ok(awal.analisis >= 1);
+  for (const salah of [{ analisis: 0 }, { analisis: 61 }, { analisis: 1.5 }, { analisis: 'x' }, { tidak_ada: 2 }, {}]) {
+    assert.equal((await legal('PATCH', '/sla-target', salah)).status, 400, JSON.stringify(salah));
+  }
+  assert.equal((await fin('PATCH', '/sla-target', { analisis: 4 })).status, 403);
+  const baru = awal.analisis === 7 ? 8 : 7;
+  const r = await legal('PATCH', '/sla-target', { analisis: baru });
+  assert.equal(r.status, 200); assert.equal(r.data.analisis, baru);
+  assert.equal((await legal('GET', '/sla-target')).data.analisis, baru);
+  const log = (await u.db.q("SELECT ringkasan FROM audit_log WHERE aksi = 'pengaturan_diubah' ORDER BY id DESC LIMIT 1"))[0];
+  assert.ok(log.ringkasan?.includes(`analisis ${awal.analisis}->${baru}`));
+});

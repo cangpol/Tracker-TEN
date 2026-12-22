@@ -98,7 +98,10 @@ test('dua permintaan persetujuan bersamaan: hanya satu yang berlaku', async () =
   await u.buatPengguna('sistem3@uji.test', 'admin_sistem');
   const tiga = await u.masuk('sistem3@uji.test');
   const hasil = await Promise.all([dua('POST', `/permintaan-peran/${a.id}/setujui`), tiga('POST', `/permintaan-peran/${a.id}/tolak`)]);
-  assert.deepEqual(hasil.map((x) => x.status).sort(), [200, 409]);
+  // Yang kalah: 409 bila sempat membaca sebelum pemenang commit, 404 bila membaca sesudahnya. Keduanya penolakan yang sah.
+  const st = hasil.map((x) => x.status).sort();
+  assert.equal(st[0], 200, 'tepat satu menang');
+  assert.ok([404, 409].includes(st[1]), `yang kalah harus ditolak, dapat ${st[1]}`);
   assert.equal((await u.db.satu("SELECT count(*)::int AS n FROM audit_log WHERE aksi IN ('peran_disetujui','peran_ditolak') AND objek_id = $1", [r.data.pengguna.id])).n, 1);
 });
 

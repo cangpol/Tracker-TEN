@@ -136,6 +136,35 @@ export function pasangMaster(api, { db, catat, izin }) {
     try { res.json(await baca(db)); } catch (e) { next(e); }
   });
 
+  // ---------- Target SLA per tahap (hari kerja). Hanya tahap yang sudah ada; tahap tanpa target (atasan, konfirmasi mitra, TTD) tak bertenggat. ----------
+  const bacaSla = async () => JSON.parse((await db.satu("SELECT nilai FROM pengaturan WHERE kunci = 'sla_target_hari'"))?.nilai ?? '{}');
+  api.get('/sla-target', izin('kelola_master_bisnis'), async (_req, res, next) => {
+    try { res.json(await bacaSla()); } catch (e) { next(e); }
+  });
+  api.patch('/sla-target', izin('kelola_master_bisnis'), async (req, res, next) => {
+    try {
+      const b = req.body ?? {};
+      const lama = await bacaSla();
+      const baru = { ...lama };
+      const kunci = Object.keys(b);
+      if (!kunci.length) tolak('Tidak ada perubahan.');
+      for (const k of kunci) {
+        if (!(k in lama)) tolak(`Tahap tidak dikenal: ${k}.`);
+        const n = Number(b[k]);
+        if (!Number.isInteger(n) || n < 1 || n > 60) tolak('Target harus bilangan bulat 1–60 hari kerja.');
+        baru[k] = n;
+      }
+      const diubah = Object.keys(lama).filter((k) => baru[k] !== lama[k]);
+      if (diubah.length) {
+        await db.tx(async (t) => {
+          await t.jalankan("UPDATE pengaturan SET nilai = $1 WHERE kunci = 'sla_target_hari'", [JSON.stringify(baru)]);
+          await catat(req, 'pengaturan_diubah', 'pengaturan', null, `sla_target_hari: ${diubah.map((k) => `${k} ${lama[k]}->${baru[k]}`).join(', ')}`, t);
+        });
+      }
+      res.json(baru);
+    } catch (e) { next(e); }
+  });
+
   api.patch('/pengaturan', izin('kelola_master_bisnis'), async (req, res, next) => {
     try {
       const b = req.body ?? {};

@@ -175,6 +175,34 @@ function Ambang() {
   );
 }
 
+const LABEL_SLA = { seleksi: 'Seleksi', kajian_persetujuan: 'Kajian dan persetujuan', brief: 'Brief', cek_kelengkapan: 'Cek kelengkapan', analisis: 'Analisis Legal', draf: 'Penyusunan draf', konfirmasi_draf: 'Konfirmasi draf', negosiasi: 'Negosiasi', finalisasi: 'Finalisasi', persetujuan_final: 'Persetujuan final', serah_terima: 'Serah terima' };
+function TargetSla() {
+  const s = useData(() => get('/sla-target'), []);
+  const a = useAksi();
+  const [f, setF] = useState(null);
+  useEffect(() => { if (s.data) setF(s.data); }, [s.data]);
+  const simpan = async (e) => {
+    e.preventDefault();
+    if (await a.jalan(() => kirim('PATCH', '/sla-target', f), 'Target SLA disimpan.')) s.muatUlang();
+  };
+  return (
+    <section className="kartu tumpuk" aria-labelledby="h-sla">
+      <div><h2 id="h-sla">Target SLA per tahap</h2><p style={{ margin: '4px 0 0', color: 'var(--muted)' }}>Batas waktu tiap tahap dalam hari kerja (Senin–Jumat di luar hari libur). Berlaku segera untuk hitungan keterlambatan dan eskalasi. Perubahan tercatat di audit log.</p></div>
+      <Umpan a={a} /><Status s={s} />
+      {f && (
+        <form className="form" onSubmit={simpan}>
+          <div className="kelompok">
+            {Object.keys(f).map((k) => (
+              <label key={k}>{LABEL_SLA[k] ?? k}<small>hari kerja</small>
+                <input type="number" min="1" max="60" value={f[k]} onChange={(e) => setF({ ...f, [k]: e.target.value })} required /></label>))}
+          </div>
+          <div><button className="btn utama" disabled={a.proses}>{a.proses ? 'Menyimpan…' : 'Simpan target'}</button></div>
+        </form>
+      )}
+    </section>
+  );
+}
+
 /** Matriks kewenangan (DoA): aturan yang menambah syarat Finance/Direksi. Diubah Direksi; lainnya hanya melihat. */
 function Kewenangan({ ubah }) {
   const s = useData(() => get('/kewenangan'), []);
@@ -493,6 +521,7 @@ export default function Pengaturan() {
         {bisa(saya, 'kelola_master_bisnis') && <Entitas />}
         {bisa(saya, 'kelola_master_bisnis') && <Ambang />}
         {bisa(saya, 'kelola_master_bisnis') && <AturanReminder />}
+        {bisa(saya, 'kelola_master_bisnis') && <TargetSla />}
         {bisa(saya, 'lihat_kewenangan') && <Kewenangan ubah={bisa(saya, 'kelola_kewenangan')} />}
         {bisa(saya, 'lihat_kewenangan') && <Klausul ubah={bisa(saya, 'kelola_klausul')} />}
         {bisa(saya, 'kelola_counterparty') && <DueDiligence />}
