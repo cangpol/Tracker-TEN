@@ -7,14 +7,19 @@ const ACUAN = { berakhir: 'Tanggal berakhir', notice: 'Batas notice' };
 
 /** Pesan sukses/galat bersama untuk tiap bagian. */
 function useAksi() {
-  const [pesan, setPesan] = useState(''); const [galat, setGalat] = useState(''); const [proses, setProses] = useState(false);
+  const [pesan, setPesan] = useState(''); const [galat, setGalat] = useState(''); const [kode, setKode] = useState(''); const [proses, setProses] = useState(false);
   const jalan = async (fn, ok) => {
-    setPesan(''); setGalat(''); setProses(true);
-    try { const r = await fn(); if (ok) setPesan(ok); return r; } catch (e) { setGalat(e.message); return undefined; } finally { setProses(false); }
+    setPesan(''); setGalat(''); setKode(''); setProses(true);
+    try { const r = await fn(); if (ok) setPesan(ok); return r; } catch (e) { setGalat(e.message); setKode(e.kode ?? ''); return undefined; } finally { setProses(false); }
   };
-  return { pesan, galat, proses, jalan };
+  return { pesan, galat, kode, proses, jalan, setGalat, setPesan, bersih: () => { setGalat(''); setKode(''); } };
 }
-const Umpan = ({ a }) => (<>{a.galat && <p className="galat" role="alert">{a.galat}</p>}{a.pesan && <p className="lencana hijau" role="status">{a.pesan}</p>}</>);
+// Aksi yang butuh MFA segar (mis. matriks kewenangan): form verifikasi muncul di tempat, lalu aksi diulang oleh pengguna.
+const Umpan = ({ a }) => (<>
+  {a.galat && <p className="galat" role="alert">{a.galat}</p>}
+  {a.kode === 'perlu_mfa_ulang' && <VerifikasiMfa onSelesai={() => { a.bersih(); a.setPesan('Verifikasi berhasil. Ulangi aksi Anda.'); }} onGalat={a.setGalat} />}
+  {a.pesan && <p className="lencana hijau" role="status">{a.pesan}</p>}
+</>);
 
 function Divisi() {
   const s = useData(() => get('/divisi'), []);
