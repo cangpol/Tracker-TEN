@@ -295,7 +295,7 @@ export function buatApp(db, { kirimEmail = null } = {}) {
   const dist = fileURLToPath(new URL('../client/dist', import.meta.url));
   if (existsSync(dist)) {
     app.use(express.static(dist));
-    app.get('*', (_req, res) => res.sendFile(`${dist}/index.html`));
+    app.get('/{*splat}', (_req, res) => res.sendFile(`${dist}/index.html`));
   }
 
   // eslint-disable-next-line no-unused-vars
