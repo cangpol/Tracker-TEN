@@ -34,7 +34,7 @@ function PanelLegal({ l }) {
             <tbody>
               {l.tindakan.map((b, i) => (
                 <tr key={`${b.kode}-${b.id}-${i}`}>
-                  <td><a className="judul" href={`#/kontrak/${b.id}`}>{b.judul}</a><div className="sub">{STATUS_LABEL[b.status]}</div></td>
+                  <td><a className="judul" href={`#/kontrak/${b.id}`}>{b.judul}</a><div className="sub">{STATUS_LABEL[b.status]}{b.nomor_registrasi ? ` · ${b.nomor_registrasi}` : ''}</div></td>
                   <td>{b.divisi_nama}</td>
                   <td><span className="lencana netral">{b.alasan}</span><div><StatusSla k={b} /></div></td>
                   <td>{b.sisa_hari === null ? '—' : sisaTeks(b.sisa_hari)}</td>
@@ -61,7 +61,7 @@ function MenungguSaya({ antrean }) {
             <tbody>
               {antrean.map((k) => (
                 <tr key={k.id}>
-                  <td><a className="judul" href={`#/kontrak/${k.id}`}>{k.judul}</a><div className="sub">{k.counterparty_nama}</div></td>
+                  <td><a className="judul" href={`#/kontrak/${k.id}`}>{k.judul}</a><div className="sub">{k.counterparty_nama}{k.nomor_registrasi ? ` · ${k.nomor_registrasi}` : ''}</div></td>
                   <td>{k.divisi_nama}</td>
                   <td>{STATUS_LABEL[k.status]}<div><StatusSla k={k} /></div></td>
                   <td><a className="btn kecil utama" href={`#/kontrak/${k.id}`}>Tinjau</a></td>
@@ -116,7 +116,7 @@ function PanelFinance({ f }) {
             <tbody>
               {f.antrian.map((k) => (
                 <tr key={k.id}>
-                  <td><a className="judul" href={`#/kontrak/${k.id}`}>{k.judul}</a><div className="sub">{k.counterparty_nama} · {JENIS_KONTRAK_LABEL[k.jenis_kontrak]}</div></td>
+                  <td><a className="judul" href={`#/kontrak/${k.id}`}>{k.judul}</a><div className="sub">{k.counterparty_nama} · {JENIS_KONTRAK_LABEL[k.jenis_kontrak]}{k.nomor_registrasi ? ` · ${k.nomor_registrasi}` : ''}</div></td>
                   <td>{k.divisi_nama}</td>
                   <td style={{ whiteSpace: 'nowrap' }}>{uang(k.nilai_kontrak, k.mata_uang)}</td>
                   <td>{RISIKO_LABEL[k.tingkat_risiko] ?? k.tingkat_risiko}</td>
@@ -220,7 +220,7 @@ export default function Dashboard() {
                       <tr key={k.id}>
                         <td>
                           <a className="judul" href={`#/kontrak/${k.id}`}>{k.judul}</a>
-                          <div className="sub">{k.counterparty_nama}</div>
+                          <div className="sub">{k.counterparty_nama}{k.nomor_registrasi ? ` · ${k.nomor_registrasi}` : ''}</div>
                           <Tanda k={k} />
                         </td>
                         <td>{k.pic_nama}<div className="sub">{k.divisi_nama}</div></td>

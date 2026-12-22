@@ -119,7 +119,7 @@ async function panelFinance(db, semua, hari) {
   const masuk = Object.fromEntries((await db.q("SELECT kontrak_id, (now() AT TIME ZONE 'Asia/Jakarta')::date - (MAX(waktu) AT TIME ZONE 'Asia/Jakarta')::date AS hari FROM riwayat_status WHERE status_baru = 'review_finance' GROUP BY 1"))
     .map((r) => [r.kontrak_id, r.hari]));
   const antrian = semua.filter((k) => k.status === 'review_finance' && Number(k.nilai_kontrak) > 0)
-    .map((k) => ({ id: k.id, judul: k.judul, divisi_nama: k.divisi_nama, counterparty_nama: k.counterparty_nama, jenis_kontrak: k.jenis_kontrak,
+    .map((k) => ({ id: k.id, judul: k.judul, nomor_registrasi: k.nomor_registrasi, divisi_nama: k.divisi_nama, counterparty_nama: k.counterparty_nama, jenis_kontrak: k.jenis_kontrak,
       tingkat_risiko: k.tingkat_risiko, nilai_kontrak: k.nilai_kontrak, mata_uang: k.mata_uang, menunggu_hari: masuk[k.id] ?? 0, ...bidangSla(k) }))
     .sort((a, b) => urutTenggat(a, b) || b.menunggu_hari - a.menunggu_hari);
   return {
@@ -147,7 +147,7 @@ const KODE_LEGAL = {
 /** Panel khusus Legal: satu daftar "perlu tindakan" berurut prioritas, dengan alasan. Hanya membaca data. */
 function panelLegal(semua, dipantau, u) {
   const baris = [];
-  const tambah = (kode, k) => baris.push({ kode, alasan: KODE_LEGAL[kode], id: k.id, judul: k.judul, divisi_nama: k.divisi_nama, status: k.status, sisa_hari: k.sisa_hari ?? null, ...bidangSla(k) });
+  const tambah = (kode, k) => baris.push({ kode, alasan: KODE_LEGAL[kode], id: k.id, judul: k.judul, nomor_registrasi: k.nomor_registrasi, divisi_nama: k.divisi_nama, status: k.status, sisa_hari: k.sisa_hari ?? null, ...bidangSla(k) });
   for (const k of antreanTahap(semua, 'review_legal', u)) tambah('review_legal', k); // buatan sendiri tidak boleh disetujui sendiri
   for (const k of semua.filter((x) => x.status === 'menunggu_ttd')) tambah('menunggu_ttd', k);
   for (const k of dipantau.filter((x) => x.notice_terlewat)) tambah('notice_terlewat', k);
@@ -457,7 +457,7 @@ export function pasangKontrak(api, { db, catat, izin }) {
         legal: u.peran === 'legal' ? panelLegal(semua, dipantau, u) : undefined,
         // Direksi belum punya panel khusus; Legal dan Finance memakai panel di atas.
         menunggu_saya: u.peran === 'direksi'
-          ? antreanTahap(semua, tahapAnda, u).map((k) => ({ id: k.id, judul: k.judul, divisi_nama: k.divisi_nama, counterparty_nama: k.counterparty_nama, status: k.status, ...bidangSla(k) }))
+          ? antreanTahap(semua, tahapAnda, u).map((k) => ({ id: k.id, judul: k.judul, nomor_registrasi: k.nomor_registrasi, divisi_nama: k.divisi_nama, counterparty_nama: k.counterparty_nama, status: k.status, ...bidangSla(k) }))
           : undefined,
         prioritas: dipantau
           .filter((k) => k.sisa_hari <= amb.kuning || k.notice_terlewat || k.perlu_konfirmasi_auto_renew)
