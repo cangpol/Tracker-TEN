@@ -58,3 +58,15 @@ test('kebijakan: nilai baru dipakai job kedaluwarsa (0 = mati)', async () => {
   assert.equal((await dir('PATCH', '/kebijakan', { persetujuan_kedaluwarsa_hari: 0 })).status, 200);
   assert.equal(await jalankanKedaluwarsa(u.db), 0);
 });
+
+test('konfigurasi lingkungan: hanya Admin Sistem, hanya status (tanpa nilai rahasia)', async () => {
+  const adm = await (async () => { await u.buatPengguna('adm@uji.test', 'admin_sistem'); return u.masuk('adm@uji.test'); })();
+  for (const k of [legal, dir, fin, pic]) assert.equal((await k('GET', '/admin/konfigurasi')).status, 403);
+  const r = await adm('GET', '/admin/konfigurasi');
+  assert.equal(r.status, 200); assert.ok(r.data.length >= 8);
+  assert.ok(r.data.every((x) => ['ok', 'peringatan', 'info'].includes(x.status)));
+  const teks = JSON.stringify(r.data);
+  for (const k of ['SESSION_SECRET', 'BERKAS_KEY', 'MFA_KEY', 'CRON_SECRET', 'SMTP_URL', 'DATABASE_URL', 'TEST_DATABASE_URL']) {
+    const v = process.env[k]; if (v && v.length > 6) assert.ok(!teks.includes(v), `${k} tidak boleh bocor`);
+  }
+});

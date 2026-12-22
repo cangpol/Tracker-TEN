@@ -462,6 +462,26 @@ function Kebijakan() {
   );
 }
 
+const LENCANA_KONFIG = { ok: ['hijau', 'Sesuai'], peringatan: ['oranye', 'Perlu perhatian'], info: ['netral', 'Info'] };
+function Konfigurasi() {
+  const s = useData(() => get('/admin/konfigurasi'), []);
+  const perhatian = s.data?.filter((x) => x.status === 'peringatan').length ?? 0;
+  return (
+    <section className="kartu tumpuk" aria-labelledby="h-konfig">
+      <div><h2 id="h-konfig">Konfigurasi lingkungan</h2><p style={{ margin: '4px 0 0', color: 'var(--muted)' }}>Hanya status, tanpa nilai rahasia. Diubah lewat variabel lingkungan di server (bukan lewat aplikasi) karena menyangkut kunci dan infrastruktur. Gunakan sebagai daftar periksa sebelum peluncuran.</p></div>
+      <Status s={s} />
+      {s.data && (<>
+        <p role="status">{perhatian ? <span className="lencana oranye">{perhatian} butir perlu perhatian</span> : <span className="lencana hijau">Semua butir penting sesuai</span>}</p>
+        <div className="tabel-bungkus"><table>
+          <thead><tr><th>Butir</th><th>Status</th></tr></thead>
+          <tbody>{s.data.map((x) => (
+            <tr key={x.kunci}><td><strong>{x.label}</strong><div className="sub">{x.ket}</div></td>
+              <td><span className={`lencana ${LENCANA_KONFIG[x.status][0]}`}>{LENCANA_KONFIG[x.status][1]}</span></td></tr>))}</tbody></table></div>
+      </>)}
+    </section>
+  );
+}
+
 export default function Pengaturan() {
   const saya = useSaya();
   return (
@@ -469,6 +489,7 @@ export default function Pengaturan() {
       <div className="kepala"><div><h1>Pengaturan</h1><p>Sesuai peran Anda: {saya.peran_label}.</p></div></div>
       <div className="tumpuk">
         {bisa(saya, 'kelola_divisi') && <Divisi />}
+        {bisa(saya, 'dashboard_sistem') && <Konfigurasi />}
         {bisa(saya, 'kelola_master_bisnis') && <Entitas />}
         {bisa(saya, 'kelola_master_bisnis') && <Ambang />}
         {bisa(saya, 'kelola_master_bisnis') && <AturanReminder />}

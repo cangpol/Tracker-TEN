@@ -29,7 +29,30 @@ export const KEBIJAKAN = {
   retensi_kontrak_tahun: { label: 'Retensi kontrak (tahun setelah berakhir)', tipe: 'angka', izin: 'kelola_pdp', cek: bulat(1, 50), ket: 'Dasar laporan retensi. Sistem tidak menghapus otomatis dan legal hold menahan.' },
 };
 
+const ada = (k) => !!process.env[k]?.trim();
+/** Status konfigurasi lingkungan, hanya ya/tidak: nilai rahasia tidak pernah dikirim. Diubah lewat variabel lingkungan, bukan lewat aplikasi. */
+export function statusKonfigurasi() {
+  const produksi = process.env.NODE_ENV === 'production';
+  const mfa = process.env.MFA_WAJIB ? process.env.MFA_WAJIB === '1' : produksi;
+  const cek = (kunci, label, baik, ket, tingkat = 'peringatan') => ({ kunci, label, status: baik ? 'ok' : tingkat, ket });
+  return [
+    cek('mode_demo', 'Mode demo mati', process.env.DEMO_MODE !== '1', 'DEMO_MODE membuka login satu klik tanpa sandi. Wajib mati di produksi.'),
+    cek('produksi', 'Mode produksi', produksi, 'NODE_ENV=production mengaktifkan cookie aman dan MFA wajib bawaan.', 'info'),
+    cek('mfa_wajib', 'MFA wajib untuk peran istimewa', mfa, 'MFA_WAJIB=1 memaksa MFA untuk Admin Sistem, Legal, Finance, dan Direksi.'),
+    cek('session_secret', 'SESSION_SECRET terisi', ada('SESSION_SECRET'), 'Kunci sesi. Wajib di produksi.'),
+    cek('berkas_key', 'BERKAS_KEY terpisah dari SESSION_SECRET', ada('BERKAS_KEY'), 'Kunci enkripsi berkas unggahan. Tanpanya dipakai SESSION_SECRET, sehingga merotasi sesi merusak berkas.'),
+    cek('mfa_key', 'MFA_KEY terpisah dari SESSION_SECRET', ada('MFA_KEY'), 'Kunci enkripsi rahasia MFA. Opsional, tetapi dianjurkan terpisah.', 'info'),
+    cek('pemindai', 'Pemindai malware (clamd) dikonfigurasi', ada('CLAMD_HOST'), 'Tanpa pemindai, berkas unggahan berstatus tidak dipindai.'),
+    cek('pindai_wajib', 'Unggahan ditolak bila pemindai tidak ada', process.env.PINDAI_WAJIB === '1', 'PINDAI_WAJIB=1 (gagal tertutup).'),
+    cek('cron', 'CRON_SECRET terisi', ada('CRON_SECRET'), 'Tanpa ini endpoint job harian di Vercel Cron dinonaktifkan.'),
+    cek('email', 'Pengiriman email (SMTP_URL) dikonfigurasi', ada('SMTP_URL'), 'Tanpa SMTP, pengingat hanya muncul di dalam aplikasi.', 'info'),
+    cek('proxy', 'TRUST_PROXY diatur', ada('TRUST_PROXY') || ada('VERCEL'), 'Dibutuhkan di belakang proxy agar IP pembatas laju benar.', 'info'),
+  ];
+}
+
 export function pasangKebijakan(api, { db, catat, izin }) {
+  api.get('/admin/konfigurasi', izin('dashboard_sistem'), (_req, res) => res.json(statusKonfigurasi()));
+
   const baca = async () => {
     const rows = await db.q('SELECT kunci, nilai FROM pengaturan WHERE kunci = ANY($1)', [Object.keys(KEBIJAKAN)]);
     const peta = Object.fromEntries(rows.map((r) => [r.kunci, r.nilai]));
