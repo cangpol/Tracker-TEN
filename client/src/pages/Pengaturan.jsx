@@ -326,6 +326,66 @@ function Klausul({ ubah: bisaUbah }) {
   );
 }
 
+const HASIL_DD = { lolos: 'Lolos', perlu_tinjauan: 'Perlu tinjauan', gagal: 'Gagal' };
+const JENIS_DD_LABEL = { kyc: 'KYC', sanksi: 'Sanksi', pep: 'PEP', antisuap: 'Anti-suap', konflik_kepentingan: 'Konflik kepentingan' };
+const STATUS_DD_LABEL = { belum: 'Belum diperiksa', lolos: 'Lolos', kedaluwarsa: 'Kedaluwarsa', perlu_tinjauan: 'Perlu tinjauan', gagal: 'Gagal' };
+const hariIniIso = () => new Date().toLocaleDateString('en-CA', { timeZone: 'Asia/Jakarta' });
+
+function ProfilCounterparty({ id, tutup, muatDaftar }) {
+  const s = useData(() => get(`/counterparty/${id}`), [id]);
+  const [form, setForm] = useState(null);
+  const c = s.data;
+  const segar = () => { s.muatUlang(); muatDaftar(); };
+  return (
+    <div className="kartu tumpuk" style={{ background: 'var(--bg, #f7f8fc)' }}>
+      <div className="baris" style={{ justifyContent: 'space-between' }}><h3 style={{ margin: 0 }}>{c ? c.nama : 'Memuat…'}</h3><button className="btn kecil" onClick={tutup}>Tutup</button></div>
+      <Status s={s} />
+      {c && (<>
+        <dl className="info">{[['Jenis', c.jenis || '—'], ['NPWP', c.npwp || '—'], ['Kontak', c.kontak_nama || '—'], ['Email', c.kontak_email || '—'], ['Telepon', c.kontak_telepon || '—'], ['Alamat', c.alamat || '—']]
+          .map(([a, b]) => <div key={a}><dt>{a}</dt><dd>{b}</dd></div>)}</dl>
+        <div><button className="btn kecil" onClick={() => setForm('profil')}>Ubah profil</button></div>
+        <h3 style={{ marginBottom: 0 }}>Status due diligence {c.due_diligence.lengkap ? <span className="lencana hijau">Lengkap</span> : <span className="lencana merah">Belum lengkap</span>}</h3>
+        <div className="tabel-bungkus"><table>
+          <thead><tr><th>Pemeriksaan</th><th>Wajib</th><th>Status</th><th>Tanggal</th><th>Berlaku sampai</th></tr></thead>
+          <tbody>{c.due_diligence.butir.map((b) => (
+            <tr key={b.jenis}><td>{JENIS_DD_LABEL[b.jenis]}</td><td>{b.wajib ? 'Ya' : 'Tidak'}</td>
+              <td><span className={`lencana ${b.status === 'lolos' ? 'hijau' : b.status === 'belum' ? 'netral' : 'merah'}`}>{STATUS_DD_LABEL[b.status]}</span></td>
+              <td>{b.tanggal ? tanggal(b.tanggal) : '—'}</td><td>{b.berlaku_sampai ? tanggal(b.berlaku_sampai) : '—'}</td></tr>))}</tbody></table></div>
+        <div><button className="btn utama" onClick={() => setForm('dd')}>Catat pemeriksaan</button></div>
+        {form === 'dd' && <FormIsian judul="Catat pemeriksaan due diligence" onTutup={() => setForm(null)} onKirim={(v) => kirim('POST', `/counterparty/${id}/due-diligence`, v).then(segar)}
+          kolom={[{ n: 'jenis', label: 'Pemeriksaan', opsi: Object.entries(JENIS_DD_LABEL) }, { n: 'hasil', label: 'Hasil', opsi: Object.entries(HASIL_DD) },
+            { n: 'tanggal', label: 'Tanggal pemeriksaan', tipe: 'date', nilai: hariIniIso(), wajib: true }, { n: 'berlaku_sampai', label: 'Berlaku sampai', tipe: 'date', wajib: true },
+            { n: 'bukti_lokasi', label: 'Lokasi bukti (tautan atau lokasi arsip)', maks: 500 }, { n: 'catatan', label: 'Catatan (wajib bila hasil bukan lolos)', area: true, maks: 2000 }]} />}
+        {form === 'profil' && <FormIsian judul="Ubah profil counterparty" onTutup={() => setForm(null)} onKirim={(v) => kirim('PATCH', `/counterparty/${id}`, v).then(segar)}
+          kolom={[{ n: 'jenis', label: 'Jenis', opsi: [['', '—'], ['sekolah', 'Sekolah'], ['institusi', 'Institusi'], ['vendor', 'Vendor'], ['klien', 'Klien'], ['pemerintah', 'Pemerintah']], nilai: c.jenis ?? '' },
+            { n: 'npwp', label: 'NPWP', nilai: c.npwp ?? '', maks: 30 }, { n: 'kontak_nama', label: 'Nama kontak', nilai: c.kontak_nama ?? '', maks: 150 }, { n: 'kontak_email', label: 'Email kontak', tipe: 'email', nilai: c.kontak_email ?? '', maks: 200 },
+            { n: 'kontak_telepon', label: 'Telepon', nilai: c.kontak_telepon ?? '', maks: 40 }, { n: 'alamat', label: 'Alamat', area: true, nilai: c.alamat ?? '', maks: 500 }]} />}
+        {c.riwayat.length > 0 && <><h3 style={{ marginBottom: 0 }}>Riwayat pemeriksaan</h3><ul>{c.riwayat.map((r) => <li key={r.id}>{JENIS_DD_LABEL[r.jenis]}: <strong>{HASIL_DD[r.hasil]}</strong> · {tanggal(r.tanggal)} s.d. {tanggal(r.berlaku_sampai)} · {r.dicatat_nama}{r.catatan && ` · ${r.catatan}`}</li>)}</ul></>}
+      </>)}
+    </div>
+  );
+}
+
+function DueDiligence() {
+  const s = useData(() => get('/counterparty'), []);
+  const [buka, setBuka] = useState(null);
+  return (
+    <section className="kartu tumpuk" aria-labelledby="h-dd">
+      <div><h2 id="h-dd">Counterparty dan due diligence</h2><p style={{ margin: '4px 0 0', color: 'var(--muted)' }}>Profil mitra dan hasil pemeriksaan (KYC, sanksi, PEP, anti-suap, konflik kepentingan). Hasil bersifat tambah-saja: pemeriksaan baru menggantikan yang lama tanpa menghapus riwayat. Kontrak tidak bisa maju dari Review Legal bila pemeriksaan wajib belum lolos.</p></div>
+      <Status s={s} />
+      {s.data && (s.data.length === 0 ? <p className="kosong">Belum ada counterparty.</p> : (
+        <div className="tabel-bungkus"><table>
+          <thead><tr><th>Counterparty</th><th>Jenis</th><th>Kontrak</th><th>Due diligence</th><th><span className="sr">Aksi</span></th></tr></thead>
+          <tbody>{s.data.map((c) => (
+            <tr key={c.id}><td><strong>{c.nama}</strong></td><td>{c.jenis || '—'}</td><td>{c.kontrak}</td>
+              <td>{c.due_diligence_lengkap ? <span className="lencana hijau">Lengkap</span> : <span className="lencana merah">Belum lengkap</span>}</td>
+              <td><button className="btn kecil" onClick={() => setBuka(buka === c.id ? null : c.id)}>{buka === c.id ? 'Tutup' : 'Kelola'}</button></td></tr>))}</tbody></table></div>
+      ))}
+      {buka && <ProfilCounterparty key={buka} id={buka} tutup={() => setBuka(null)} muatDaftar={s.muatUlang} />}
+    </section>
+  );
+}
+
 export default function Pengaturan() {
   const saya = useSaya();
   return (
@@ -338,6 +398,7 @@ export default function Pengaturan() {
         {bisa(saya, 'kelola_master_bisnis') && <AturanReminder />}
         {bisa(saya, 'lihat_kewenangan') && <Kewenangan ubah={bisa(saya, 'kelola_kewenangan')} />}
         {bisa(saya, 'lihat_kewenangan') && <Klausul ubah={bisa(saya, 'kelola_klausul')} />}
+        {bisa(saya, 'kelola_counterparty') && <DueDiligence />}
         {bisa(saya, 'kelola_hari_libur') && <HariLibur />}
       </div>
     </>
