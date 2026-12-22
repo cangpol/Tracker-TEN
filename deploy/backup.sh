@@ -1,11 +1,11 @@
 #!/usr/bin/env bash
 # Cadangan PostgreSQL (termasuk berkas unggahan, terenkripsi BERKAS_KEY), disimpan
-# KEEP_DAYS hari (bawaan 14) di folder yang sama dengan situs lain di VPS.
-#   crontab: 15 3 * * * /opt/upitra/Tracker-TEN/deploy/backup.sh >> /opt/upitra/backups/backup.log 2>&1
+# KEEP_DAYS hari (bawaan 14) di folder TEN, terpisah dari situs UPITRA.
+#   crontab: 15 3 * * * /opt/ten/Tracker-TEN/deploy/backup.sh >> /opt/ten/backups/backup.log 2>&1
 set -euo pipefail
 cd "$(dirname "$0")"
 
-BACKUP_DIR=${BACKUP_DIR:-/opt/upitra/backups}
+BACKUP_DIR=${BACKUP_DIR:-/opt/ten/backups}
 KEEP_DAYS=${KEEP_DAYS:-14}
 
 umask 077   # data kontrak: hanya pemilik
