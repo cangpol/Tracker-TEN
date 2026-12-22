@@ -16,6 +16,7 @@ import { pasangNotifikasi } from './notifikasi.js';
 import { pasangMaster } from './master.js';
 import { pasangKewenangan } from './kewenangan.js';
 import { pasangEntitas } from './entitas.js';
+import { pasangKebijakan } from './kebijakan.js';
 import { segelAudit } from './laporan.js';
 import { jalankanJobBerakhir, jalankanReminder, jalankanEskalasiSla, jalankanKedaluwarsa } from './jobs.js';
 import { batasLaju, cekAsal } from './batas.js';
@@ -284,6 +285,7 @@ export function buatApp(db, { kirimEmail = null } = {}) {
   pasangMaster(api, ctx);
   pasangKewenangan(api, ctx);
   pasangEntitas(api, ctx);
+  pasangKebijakan(api, ctx);
   pasangKontrak(api, ctx);
 
   app.use('/api/v1', api);

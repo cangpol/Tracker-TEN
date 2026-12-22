@@ -428,6 +428,40 @@ function KebijakanDD({ ubah: bisaUbah }) {
   );
 }
 
+function Kebijakan() {
+  const s = useData(() => get('/kebijakan'), []);
+  const [ed, setEd] = useState(null);
+  const [pesan, setPesan] = useState(''); const [galatMfa, setGalatMfa] = useState(''); const [perluMfa, setPerluMfa] = useState(false);
+  const tampil = (k) => (k.tipe === 'logika' ? (k.nilai === '1' ? <span className="lencana hijau">Ya</span> : <span className="lencana merah">Tidak</span>) : k.tipe === 'angka' && k.nilai === '0' ? 'Mati (0)' : k.nilai);
+  const kolom = (k) => (k.tipe === 'logika'
+    ? [{ n: 'nilai', label: k.label, opsi: [['1', 'Ya'], ['0', 'Tidak']], nilai: k.nilai }]
+    : [{ n: 'nilai', label: k.label, tipe: k.tipe === 'angka' ? 'number' : 'text', nilai: k.nilai, wajib: true, maks: 20 }]);
+  const kirimUbah = async (k, v) => {
+    setPesan('');
+    try { await kirim('PATCH', '/kebijakan', { [k.kunci]: v.nilai }); setPesan('Kebijakan diperbarui.'); setPerluMfa(false); s.muatUlang(); }
+    catch (e) { if (e.kode === 'perlu_mfa_ulang') setPerluMfa(true); throw e; }
+  };
+  return (
+    <section className="kartu tumpuk" aria-labelledby="h-kebijakan">
+      <div><h2 id="h-kebijakan">Kebijakan operasional</h2><p style={{ margin: '4px 0 0', color: 'var(--muted)' }}>Gerbang kepatuhan dan tenggat persetujuan diubah Direksi. Angka pelindungan data pribadi diubah Legal. Setiap perubahan butuh verifikasi MFA dan tercatat di audit log dengan nilai lama dan baru.</p></div>
+      <Status s={s} />
+      {pesan && <p className="lencana hijau" role="status">{pesan}</p>}
+      {perluMfa && <><VerifikasiMfa onSelesai={() => { setPerluMfa(false); setGalatMfa(''); setPesan('Verifikasi berhasil. Simpan ulang perubahan Anda.'); }} onGalat={setGalatMfa} />{galatMfa && <p className="galat" role="alert">{galatMfa}</p>}</>}
+      {s.data && (
+        <div className="tabel-bungkus"><table>
+          <thead><tr><th>Kebijakan</th><th>Nilai</th><th>Diubah oleh</th><th><span className="sr">Aksi</span></th></tr></thead>
+          <tbody>{s.data.map((k) => (
+            <tr key={k.kunci}>
+              <td><strong>{k.label}</strong><div className="sub">{k.ket}</div></td><td>{tampil(k)}</td>
+              <td>{k.izin === 'kelola_pdp' ? 'Legal' : 'Direksi'}</td>
+              <td>{k.bisa_ubah && <button className="btn kecil" onClick={() => { setPesan(''); setEd(k); }}>Ubah</button>}</td>
+            </tr>))}</tbody></table></div>
+      )}
+      {ed && <FormIsian key={ed.kunci} judul={`Ubah: ${ed.label}`} onTutup={() => setEd(null)} onKirim={(v) => kirimUbah(ed, v)} kolom={kolom(ed)} />}
+    </section>
+  );
+}
+
 export default function Pengaturan() {
   const saya = useSaya();
   return (
@@ -442,6 +476,7 @@ export default function Pengaturan() {
         {bisa(saya, 'lihat_kewenangan') && <Klausul ubah={bisa(saya, 'kelola_klausul')} />}
         {bisa(saya, 'kelola_counterparty') && <DueDiligence />}
         {bisa(saya, 'lihat_kewenangan') && <KebijakanDD ubah={bisa(saya, 'kelola_kebijakan_dd')} />}
+        {bisa(saya, 'lihat_kewenangan') && <Kebijakan />}
         {bisa(saya, 'kelola_hari_libur') && <HariLibur />}
       </div>
     </>
