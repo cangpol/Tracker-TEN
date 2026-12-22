@@ -1,5 +1,5 @@
 // Fase 3: panel pelaksanaan di Detail, halaman Laporan (manajemen, impor CSV, tinjauan akses, keutuhan audit).
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { get, kirim } from '../api.js';
 import { FormIsian, useSaya, bisa, useData, tanggal, STATUS_LABEL } from '../ui.jsx';
 
@@ -33,16 +33,32 @@ export function Pelaksanaan({ k, selesai }) {
   );
 }
 
+const MAKS_XLSX = 1024 * 1024;
+const sel = (v) => {
+  if (v == null) return '';
+  if (v instanceof Date) return v.toISOString().slice(0, 10); // tanggal Excel -> YYYY-MM-DD
+  const t = String(v);
+  return /[",;\n\r]/.test(t) ? `"${t.replace(/"/g, '""')}"` : t;
+};
+/** XLSX (lembar pertama) -> teks CSV. Dibaca di browser; validasi tetap di server. Pustaka dimuat hanya saat dipakai. */
+async function xlsxKeCsv(berkas) {
+  if (berkas.size > MAKS_XLSX) throw new Error('Berkas XLSX terlalu besar (maks 1 MB).');
+  const { readSheet } = await import('read-excel-file/universal-single-thread');
+  const baris = await readSheet(await berkas.arrayBuffer()).catch(() => { throw new Error('Berkas bukan XLSX yang valid atau rusak.'); });
+  if (!baris.length) throw new Error('Lembar pertama kosong.');
+  return baris.map((b) => b.map(sel).join(',')).join('\n');
+}
+
 const CONTOH = 'judul,jenis_dokumen,counterparty_nama,divisi_kode,pic_nama,nomor_kontrak,tanggal_berakhir\n';
 
 export function Laporan() {
   const saya = useSaya();
   const lap = useData(() => (bisa(saya, 'lihat_laporan') ? get('/laporan/manajemen') : Promise.resolve(null)), []);
-  const [csv, setCsv] = useState(CONTOH); const [hasil, setHasil] = useState(null);
+  const fileRef = useRef(null); const [csv, setCsv] = useState(CONTOH); const [hasil, setHasil] = useState(null);
   const [akses, setAkses] = useState(null); const [audit, setAudit] = useState(null); const [galat, setGalat] = useState('');
   const coba = (fn) => async () => { setGalat(''); try { await fn(); } catch (e) { setGalat(e.message); } };
   const impor = (simpan) => coba(async () => setHasil(await kirim('POST', '/kontrak/impor', { csv, simpan })));
-  const pilihBerkas = async (e) => { const f = e.target.files[0]; if (f) setCsv(await f.text()); };
+  const pilihBerkas = coba(async () => { const f = fileRef.current?.files[0]; if (f) { setHasil(null); setCsv(/\.xlsx$/i.test(f.name) ? await xlsxKeCsv(f) : await f.text()); } });
   return (
     <div className="tumpuk">
       <h1>Laporan</h1>
@@ -53,9 +69,10 @@ export function Laporan() {
         <h3>Rata-rata lama per tahap persetujuan</h3>{lap.data.lama_tahap.length ? <ul>{lap.data.lama_tahap.map((c) => <li key={c.tahap}>{STATUS_LABEL[c.tahap]}: {c.rata_hari} hari ({c.jumlah}×)</li>)}</ul> : <p className="kosong">Belum ada data.</p>}
         <h3>Per entitas</h3><ul>{lap.data.per_entitas.map((c) => <li key={c.kode}>{c.kode}: {c.jumlah}</li>)}</ul>
         <h3>Mitra teratas</h3><ul>{lap.data.mitra_teratas.map((c) => <li key={c.nama}>{c.nama}: {c.kontrak} kontrak{c.skor_rata != null && ` · skor ${c.skor_rata}`}</li>)}</ul></section>}
-      {bisa(saya, 'impor_kontrak') && <section className="kartu"><h2>Impor kontrak (CSV)</h2>
+      {bisa(saya, 'impor_kontrak') && <section className="kartu"><h2>Impor kontrak (CSV atau XLSX)</h2>
         <p style={{ color: 'var(--muted)' }}>Kolom: judul, jenis_dokumen, counterparty_nama, divisi_kode, pic_nama wajib; nomor_kontrak, tanggal_*, dst. opsional. Nilai kontrak tidak diimpor. Hasil selalu berstatus Draft. Maks 500 baris.</p>
-        <input type="file" accept=".csv,text/csv" onChange={pilihBerkas} aria-label="Berkas CSV" />
+        <input ref={fileRef} type="file" accept=".csv,text/csv,.xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" onChange={pilihBerkas} aria-label="Berkas CSV atau XLSX" />
+        <p className="sub" style={{ margin: 0 }}>XLSX: baris pertama = nama kolom, hanya lembar pertama yang dibaca, maks 1 MB. Isinya diubah menjadi CSV di bawah, lalu bisa diperiksa dan diedit sebelum pratinjau.</p>
         <textarea value={csv} onChange={(e) => setCsv(e.target.value)} rows={8} style={{ width: '100%', fontFamily: 'monospace' }} aria-label="Isi CSV" />
         <div className="baris"><button className="btn" onClick={impor(false)}>Pratinjau</button><button className="btn utama" onClick={impor(true)}>Impor baris valid</button></div>
         {hasil && <><p>{hasil.simpan ? `Dibuat ${hasil.dibuat} dari ${hasil.total} baris.` : `${hasil.valid} dari ${hasil.total} baris valid.`}</p>
